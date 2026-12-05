@@ -31,7 +31,8 @@ ai-security-lab/
 ├── packages/
 │   └── labkit/                     shared code: loading keys safely
 ├── projects/
-│   └── 00_hello_workspace/         template: copy it to start a project
+│   ├── 00_hello_workspace/         template: copy it to start a project
+│   └── 01_prompt_injection/        attack and defend a summariser
 ├── notes/                          concepts (start with workspaces.md)
 ├── scripts/check_secrets.py        blocks commits that contain API keys
 └── mistakes_and_lessons.md         what went wrong and what I learned
@@ -45,6 +46,7 @@ How the two kinds of workspace work, and how to add a project:
 | # | Project | What it shows |
 |---|---|---|
 | 00 | [hello_workspace](projects/00_hello_workspace) | the workspace wiring: a project using the shared `labkit` package |
+| 01 | [prompt_injection](projects/01_prompt_injection) | direct and indirect injection against a document summariser, then defences |
 
 ## Safety rules
 
