@@ -1,0 +1,26 @@
+# The WORKSPACE ROOT. It isn't a package itself (no [project] table): it
+# only says which folders are members. That's called a "virtual" root.
+#
+# Every member is its own package with its own pyproject.toml, but they
+# all share ONE .venv and ONE uv.lock, so versions never drift apart and
+# members can import each other.
+#
+#   uv sync --all-packages     install every member (editable) + dev tools
+#   uv run pytest              run every test in the workspace
+#   uv run pytest projects/00_hello_workspace     ...or just one project
+
+[tool.uv.workspace]
+members = ["packages/*", "projects/*"]
+
+# Tools used everywhere, not by any one package.
+[dependency-groups]
+dev = ["pytest>=8", "mypy>=1.10"]
+
+[tool.pytest.ini_options]
+# importlib mode: two projects may both have tests/test_app.py without
+# pytest complaining that the module names clash.
+addopts = "--import-mode=importlib"
+testpaths = ["packages", "projects"]
+
+[tool.mypy]
+strict = true

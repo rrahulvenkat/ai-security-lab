@@ -1,0 +1,26 @@
+{
+    // A VS Code workspace: open THIS file (File > Open Workspace from File)
+    // and VS Code shows each folder below as its own root in the sidebar,
+    // with these settings applied to all of them. Add a line to "folders"
+    // for each new project.
+    "folders": [
+        { "name": "lab (root)", "path": "." },
+        { "name": "labkit", "path": "packages/labkit" },
+        { "name": "00 hello workspace", "path": "projects/00_hello_workspace" }
+    ],
+    "settings": {
+        // The ONE shared environment that `uv sync` creates at the root.
+        "python.defaultInterpreterPath": "${workspaceFolder:lab (root)}/.venv/bin/python",
+        "python.testing.pytestEnabled": true,
+        "python.testing.unittestEnabled": false,
+        // Hide noise from the explorer.
+        "files.exclude": {
+            "**/__pycache__": true,
+            "**/.pytest_cache": true,
+            "**/.mypy_cache": true
+        }
+    },
+    "extensions": {
+        "recommendations": ["ms-python.python", "ms-python.mypy-type-checker", "tamasfe.even-better-toml"]
+    }
+}

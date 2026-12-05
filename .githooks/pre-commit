@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits that add API keys or .env files. See scripts/check_secrets.py.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check_secrets.py"

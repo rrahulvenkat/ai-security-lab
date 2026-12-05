@@ -1,0 +1,21 @@
+# A project member. Its job is only to show how members connect: it
+# depends on labkit, and [tool.uv.sources] says "labkit isn't on PyPI,
+# it's the workspace member of that name". Delete it once real projects
+# exist, or keep it as the template for new ones.
+
+[project]
+name = "hello-workspace"
+version = "0.1.0"
+description = "Template project: shows a member using labkit"
+requires-python = ">=3.12"
+dependencies = ["labkit"]
+
+[project.scripts]
+hello-workspace = "hello_workspace.cli:main"
+
+[tool.uv.sources]
+labkit = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
