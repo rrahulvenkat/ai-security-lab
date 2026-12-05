@@ -1,5 +1,8 @@
 # Mistakes and lessons
 
+The lessons worth remembering a year from now. Day-to-day notes go in
+[docs/learning-log/](docs/learning-log/); only the best of them end up here.
+
 ## Setting up the workspace
 
 ### A secret scanner that reported one key twice

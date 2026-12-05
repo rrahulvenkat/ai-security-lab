@@ -22,3 +22,6 @@ dist/
 *.gguf
 *.safetensors
 runs/
+
+# Claude Code: personal settings stay local
+.claude/settings.local.json
