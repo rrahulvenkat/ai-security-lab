@@ -22,7 +22,7 @@ summariser, nine attacks, five defences. See
 - [x] Five defences: data-not-orders, delimiters, datamarking, sandwich, output filter
 - [x] Read the note and the code; ask about anything unclear
 - [x] Run `uv run prompt-injection --matrix --repeat 5`; paste the results into the README
-- [ ] Explain in my own words: why prompt injection has no complete fix
+- [x] Explain in my own words: why prompt injection has no complete fix
 - [ ] `/phase-quiz`
 - [ ] Article outline with `/draft-article 01`
 
