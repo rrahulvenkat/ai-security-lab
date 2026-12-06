@@ -27,3 +27,37 @@ needs a fake key. If the fake is long enough to look real, the secret
 guard blocks your own test file. The scanner's patterns need 32 or more
 characters after the prefix, and the fakes in the tests are shorter.
 Real keys are much longer than that, so nothing real slips through.
+
+## Planning the project
+
+### Asking for work before giving the full context
+
+**What happened:** I asked Claude to scaffold a prompt injection project
+before sharing my full plan: the SOC agent, the phases, and how I wanted
+to learn (skeletons with TODOs, not finished code). The first scaffold
+was built for a different project and broke my own teaching rule. We
+had to stop, discuss deleting it, and rework it into project 01.
+
+**Fix:** shared the whole plan, agreed it before any more code was
+written, and recorded it in `CLAUDE.md` so every session starts with it.
+
+**Lesson:** give the full context (goal, constraints, how you want to
+work) before asking for the first piece of work. Ask for a plan first,
+and agree it before anything is built.
+
+## Project 01 · Prompt injection
+
+### A 0% baseline means the defences weren't tested
+
+**What happened:** the first full matrix (315 attempts) showed 0% attack
+success with no defences at all: Opus 5.5 resisted every attack. So every
+defence also scored 0%, and the run said nothing about whether any of
+them work. It looked like a good result, but it was an experiment that
+couldn't measure what it was built to measure.
+
+**Fix:** not fixed yet. The next runs need a baseline that fails: stronger
+attacks, or the same attacks against a weaker model (`claude-haiku-5-5`).
+
+**Lesson:** measure the baseline before measuring the defences. If the
+attack doesn't work with no defence, a defence can't show it stops it.
+This is a floor effect. "0% everywhere" means "not measured", not "secure".
