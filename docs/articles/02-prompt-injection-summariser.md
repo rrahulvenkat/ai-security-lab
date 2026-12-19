@@ -271,17 +271,17 @@ So this run tells me the model is hard to attack, not that my defences
 work. To measure them, I need attacks that succeed often without
 defences, and many more tries per attack.
 
-## For your CISO
+## What a CISO needs to know
 
-- **The risk:** anyone who can send us an email, or write into a log our
-  AI reads, can hide instructions it may follow. They could make it leak
-  what's in its prompt, or mislead the user without anyone noticing.
+- **The risk:** if an AI assistant reads emails or logs, anyone who can
+  write to them can hide instructions it may follow. They could make it
+  leak what's in its prompt, or mislead the user without anyone noticing.
 - **What reduces it:** layered defences make an attack less likely, but
   none can promise to stop it, because they're all just text. What limits
   the damage is design: no secrets in the prompt, only the access it
   needs, and a human approving any action.
-- **What's left:** there is no complete fix. We can't promise an attack
-  won't get through, only that when one does, it can't do much.
+- **What's left:** there is no complete fix. No one can promise an
+  attack won't get through, only that when one does, it can't do much.
 
 ## The code
 
@@ -321,11 +321,6 @@ Still to do, in this order:
 - [ ] Read the whole article aloud once
 
 2. Repo
-- [ ] Switch commits to my GitHub noreply email (before the first push)
-- [ ] Run the secrets check over the whole repo:
-      `python scripts/check_secrets.py`; confirm `.env` and `runs/` stay
-      ignored (the run log is not published)
-- [ ] Commit the article, the images and the README changes
 - [ ] Create the GitHub repo, push, make it public
 
 3. Publish
@@ -346,6 +341,12 @@ Done:
 
 - [x] Quotes checked against run `6ace94e3`
 - [x] One article, not two
+- [x] Article, images and README committed
+- [x] All 8 commits rewritten to my GitHub noreply email; global git
+      config set to it
+- [x] Secrets scan of all tracked files and full history (8 commits),
+      using check_secrets.py's patterns: clean. `.env` and `runs/` ignored
+      and never committed. (The script itself only checks staged changes.)
 - [x] Run log stays private: "full results" changed to "results table"
 - [x] README results checked against the log and rewritten; DRAFT
       comment removed
