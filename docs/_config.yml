@@ -1,0 +1,12 @@
+# GitHub Pages settings for the site built from docs/.
+# Only the articles are published as web pages. The plans and the learning
+# log stay in the repo but are not built into the site.
+# A new file or folder added to docs/ IS published unless it's listed here.
+
+title: AI Security Lab
+description: Attacking and defending LLM applications I built, and measuring the difference.
+
+exclude:
+  - ROADMAP.md
+  - CONTENT_PLAN.md
+  - learning-log
