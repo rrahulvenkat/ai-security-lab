@@ -7,6 +7,11 @@ tool use, and the defences against them.
 **Every attack here targets an app built in this repo for that purpose.**
 Nothing is aimed at someone else's system.
 
+**Latest write-up:** [Learning AI security: red-teaming my own email
+assistant with prompt injection](docs/articles/02-prompt-injection-summariser.md):
+nine attacks and five defences over 315 attempts, and the one attack that
+got through without the user ever knowing.
+
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
