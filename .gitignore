@@ -17,6 +17,7 @@ dist/
 # Editors and OS
 .DS_Store
 .vscode/settings.json
+**/.github/modernize/
 
 # Model outputs and big local files
 *.gguf
