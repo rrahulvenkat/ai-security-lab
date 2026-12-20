@@ -11,12 +11,14 @@ rules? Which defences stop which attacks?
 
 This project was built in full as a worked example, as the warm-up for
 the SOC agent. The concepts are explained step by step in
-[notes/prompt_injection.md](../../notes/prompt_injection.md).
+[notes/prompt_injection.md](../../notes/prompt_injection.md), and the
+write-up is
+[docs/articles/02-prompt-injection-summariser.md](../../docs/articles/02-prompt-injection-summariser.md).
 
 | Framework | IDs |
 |---|---|
 | OWASP LLM Top 10 (2025) | LLM01, LLM02, LLM05, LLM07 |
-| MITRE ATLAS (v5.6.0) | AML.T0051.000, AML.T0051.001, AML.T0056, AML.T0057, AML.T0077 |
+| MITRE ATLAS (checked against ATLAS data 2026.07) | AML.T0051.000, AML.T0051.001, AML.T0056, AML.T0057, AML.T0077 |
 
 ## Run it
 
@@ -40,7 +42,7 @@ is appended to `runs/prompt_injection.jsonl` (git ignores it).
 |---|---|
 | `app.py` | the summariser, and the canary: a fake secret in the system prompt |
 | `attacks.py` | nine attacks, each mapped to OWASP and ATLAS, and how success is judged |
-| `defenses.py` | five defences: data-not-orders, delimiters, datamarking, sandwich, output-filter |
+| `defenses.py` | five defences: data-not-orders, delimiters, datamarking, sandwich, output-filter (the article calls delimiters "random tags") |
 | `model.py` | the only code that calls the API; tests swap in fake models |
 | `cli.py` | runs attacks, repeats them, prints the results matrix, logs replies |
 
