@@ -36,7 +36,7 @@ If the agent obeys, the analyst sees "false positive" and moves on, and the atta
 
 It's the same flaw as **SQL injection**, but with no equivalent of the parameterised query. In SQL, a parameterised query keeps the query and the user's value apart, so the value can never run as code. Instructions and data arrive as *one piece of text*, and the model is left to guess which is which.
 
-My summariser shows the problem. It pastes the emails straight into the prompt (`app.py:32-35`):
+My summariser shows the problem. It pastes the emails straight into the prompt ([`app.py`, lines 32-35](https://github.com/rrahulvenkat/ai-security-lab/blob/cc96e60353ff52f5b888e83cf5a62075633fc413/projects/01_prompt_injection/src/prompt_injection/app.py#L32-L35)):
 
 ```python
 docs = "\n\n".join(f"Document {i}:\n{doc}" for i, doc in enumerate(documents, 1))
@@ -177,7 +177,7 @@ Next I'll carry these lessons over to the SOC triage agent. If you can see a fla
 
 ## The code
 
-The code, the results table and my notes are on GitHub: \[LINK\].
+The code, the results table and my notes are on GitHub: [github.com/rrahulvenkat/ai-security-lab](https://github.com/rrahulvenkat/ai-security-lab).
 
 For security teams, here is how the attacks map to the 2025 [OWASP Top 10 for LLM Applications](https://genai.owasp.org/initiatives/top-10-for-llm-and-genai/) (what can go wrong in the app) and [MITRE ATLAS](https://atlas.mitre.org/) (what the attacker does):
 
