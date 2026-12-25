@@ -15,6 +15,11 @@ For the inbox summariser, I took a code-first, brownfield [retrofitting security
 
 ## 1. System Boundaries & Attacker Model
 
+![Data-flow diagram of the inbox summariser. Untrusted emails (F2) from external senders (B1) and the user's question (F1) from the user (B2) flow into the prompt builder with its defences (F3), inside the local app. The prompt goes to the primary or fallback model API at the model provider (B3), and the reply goes to the reply renderer (F4) at the client (B4). Dotted arrows show the prompt builder and the reply renderer writing to the local run log and secrets (F5, F6), in local storage inside the app.](images/threat-model-dataflow.png)
+
+<details markdown="1">
+<summary>Diagram source (Mermaid)</summary>
+
 ```mermaid
 flowchart LR
   subgraph B1["B1: External Senders"]
@@ -25,7 +30,9 @@ flowchart LR
   end
   subgraph App["Inbox Summariser (Local)"]
     Prompt["Prompt Builder + Defences (F3)"]
-    Log["Local Run Log / Secrets (F5, F6)"]
+    subgraph Store["Local storage"]
+      Log["Local Run Log / Secrets (F5, F6)"]
+    end
   end
   subgraph B3["B3: Model Provider"]
     API["Primary / Fallback Model API"]
@@ -40,8 +47,9 @@ flowchart LR
   API --> UI
   Prompt -.-> Log
   UI -.-> Log
-
 ```
+
+</details>
 
 * **B1 (Sender → Inbox):** Anyone on the internet can supply untrusted email text.
 * **B2 (User → Application):** In direct attacks, the user is the adversary.
