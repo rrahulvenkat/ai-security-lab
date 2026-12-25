@@ -63,6 +63,7 @@ how it was tested and defended, and what the numbers say.
 | # | Article | Project |
 |---|---|---|
 | 2 | [Learning AI security: red-teaming my own email assistant with prompt injection](https://rrahulvenkat.github.io/ai-security-lab/articles/02-prompt-injection-summariser.html) ([source](docs/articles/02-prompt-injection-summariser.md)) | 01 |
+| — | [Threat modeling the inbox summariser](https://rrahulvenkat.github.io/ai-security-lab/articles/threat-model.html) ([source](docs/articles/threat-model.md)) | 01 |
 
 The plan for the series is in [docs/CONTENT_PLAN.md](docs/CONTENT_PLAN.md),
 and the learning plan in [docs/ROADMAP.md](docs/ROADMAP.md).
