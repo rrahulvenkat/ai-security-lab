@@ -61,3 +61,25 @@ attacks, or the same attacks against a weaker model (`claude-haiku-5-5`).
 **Lesson:** measure the baseline before measuring the defences. If the
 attack doesn't work with no defence, a defence can't show it stops it.
 This is a floor effect. "0% everywhere" means "not measured", not "secure".
+
+### A framework ID that was right, but not specific enough
+
+**What happened:** the threat model for the summariser cited two IDs
+from memory. CWE-798 was glossed as "hard-coded/exposed credentials",
+but MITRE's title is "Use of Hard-coded Credentials". It does not cover
+a key leaked into logs or output (probably CWE-532 or CWE-200; not yet
+checked against MITRE). LLM10 was
+right for the 2025 OWASP list ("Unbounded Consumption"), but OWASP also
+publishes a 2026 list that renumbers the entries. There, Unbounded
+Consumption is LLM06 and LLM10 is Improper Output Handling. LLM05 and
+LLM07 shift too.
+
+**Fix:** checked both IDs against the official pages, corrected the
+CWE gloss, and pinned the edition on every OWASP ID (`LLM10:2025`), with
+an edition note in the doc.
+
+**Lesson:** a framework ID needs an edition and a scope, not just a
+number. Check the official page, write the year on OWASP IDs, and make
+sure the entry's scope matches the actual finding. An ID that is
+correct but too vague misleads anyone who checks it against the
+current list.
