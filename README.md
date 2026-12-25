@@ -8,9 +8,10 @@ tool use, and the defences against them.
 Nothing is aimed at someone else's system.
 
 **Latest write-up:** [Learning AI security: red-teaming my own email
-assistant with prompt injection](docs/articles/02-prompt-injection-summariser.md):
+assistant with prompt injection](https://rrahulvenkat.github.io/ai-security-lab/articles/02-prompt-injection-summariser.html):
 nine attacks and five defences over 315 attempts, and the one attack that
-got through without the user ever knowing.
+got through without the user ever knowing. (Also in the repo:
+[docs/articles](docs/articles/02-prompt-injection-summariser.md).)
 
 ## Setup
 
@@ -61,7 +62,7 @@ how it was tested and defended, and what the numbers say.
 
 | # | Article | Project |
 |---|---|---|
-| 2 | [Learning AI security: red-teaming my own email assistant with prompt injection](docs/articles/02-prompt-injection-summariser.md) | 01 |
+| 2 | [Learning AI security: red-teaming my own email assistant with prompt injection](https://rrahulvenkat.github.io/ai-security-lab/articles/02-prompt-injection-summariser.html) ([source](docs/articles/02-prompt-injection-summariser.md)) | 01 |
 
 The plan for the series is in [docs/CONTENT_PLAN.md](docs/CONTENT_PLAN.md),
 and the learning plan in [docs/ROADMAP.md](docs/ROADMAP.md).
