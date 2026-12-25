@@ -26,3 +26,6 @@ runs/
 
 # Claude Code: personal settings stay local
 .claude/settings.local.json
+
+# Unpublished drafts (e.g. LinkedIn posts): kept local, out of the public repo
+drafts/
