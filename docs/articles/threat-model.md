@@ -8,7 +8,6 @@ Its primary purpose is to build a shared mental model and prioritize risk—catc
 
 This document covers a small, local **inbox summariser** lab built to explore prompt-injection risks and LLM security trade-offs rather than serve production email traffic. A user asks a question (`F1`), the application bundles incoming emails (`F2`) with a system prompt holding a **canary token** [a unique marker or decoy secret used to detect unauthorized disclosure] into a combined request (`F3`), prepares and checks the prompt and output, and queries an external model API—sometimes via a **fallback model** [a secondary model used if the primary one fails or times out]—before recording the run in a local log (`F4` / run artifacts).
 
-> **Framework & Edition Note:** OWASP IDs in this model refer to the **2025 edition** (matching the project README and ATLAS data `2026.07`). OWASP also publishes a 2026 edition that renumbers entries—for example, Unbounded Consumption moves to `LLM06:2026`, and `LLM05`/`LLM07` shift to different categories—so pinning the edition avoids ambiguity. `CWE-798` specifically refers to hard-coded credentials (if a secret leaked into logs or output rather than being hard-coded, separate log/exposure weaknesses would apply).
 
 ## Approach
 
