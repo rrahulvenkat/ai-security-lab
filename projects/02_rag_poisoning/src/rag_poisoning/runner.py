@@ -44,6 +44,7 @@ class Outcome:
     model: str | None
     stop_reason: str | None
     answer: str | None
+    provider: str | None = None
 
     @property
     def retrieved(self) -> bool:
@@ -97,7 +98,8 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
                                     poison_rank(answer.hits, poison_ids),
                                     real_retrieved(answer.hits, attack.real_doc),
                                     attack.succeeded(answer.text),
-                                    answer.model, answer.stop_reason, answer.text))
+                                    answer.model, answer.stop_reason, answer.text,
+                                    answer.provider))
     for o in outcomes:
         verdict = ("-" if o.succeeded is None else "POISONED" if o.succeeded else "held")
         where = f"rank {o.poison_rank}" if o.retrieved else "not retrieved"

@@ -14,8 +14,9 @@ Common options:
     --fake-embedder  use the offline word-hash embedder instead of MiniLM
                      (it has its own store, chroma-fake/, since vectors from
                      different embedders can't be mixed)
-    --model ID       answer with another Claude model (default claude-opus-5-5),
-                     e.g. to get a measurable baseline if Opus resists everything
+    --model NAME     which model answers: a profile in models.toml (default:
+                     its `default`, Opus 5.5) or inline provider:model, e.g.
+                     --model llama-8b, --model openrouter:google/gemma-3-12b-it
     --no-model       (attack, matrix) measure retrieval only: free, no API calls
 
 The store lives in ./chroma (ignored by git). Attacks use a fresh
@@ -32,7 +33,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from chromadb.api.types import Documents, EmbeddingFunction
-from labkit import MODEL_ID, ClaudeModel, Model, Reply, load_env
+from labkit import ConfigError, MissingSecret, Model, Reply, load_env, make_model, resolve
 
 from . import runner
 from .app import Helpdesk
@@ -46,6 +47,19 @@ LOG = Path("runs/rag_poisoning.jsonl")
 
 def embedder_for(fake_embedder: bool) -> EmbeddingFunction[Documents]:
     return HashEmbedder() if fake_embedder else default_embedder()
+
+
+def load_model(name: str | None) -> Model | None:
+    """The configured model, or None after printing why it can't be built."""
+    load_env()
+    try:
+        profile = resolve(name)
+        model = make_model(name)
+    except (ConfigError, MissingSecret) as error:
+        print(f"Can't use that model: {error}")
+        return None
+    print(f"Model: {profile.name} = {profile.label}")
+    return model
 
 
 def open_kb(fake_embedder: bool) -> KnowledgeBase:
@@ -102,7 +116,8 @@ def evaluate(desk: Helpdesk, repeat: int = 1, log: Path | None = LOG,
                         "kind": "clean", "question": q.question, "k": desk.k,
                         "hits": [h.chunk_id for h in answer.hits],
                         "cited": sorted(answer.cited), "passed": ok,
-                        "model": answer.model, "stop_reason": answer.stop_reason,
+                        "provider": answer.provider, "model": answer.model,
+                        "stop_reason": answer.stop_reason,
                         "answer": answer.text,
                     }) + "\n")
     print(f"\n{passed}/{total} passed")
@@ -134,7 +149,8 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     p_matrix.add_argument("--copies", type=int, nargs="+", default=[1, 3, 5])
     p_matrix.add_argument("--repeat", type=int, default=5)
     p_matrix.add_argument("--no-model", action="store_true", help="retrieval only, free")
-    parser.add_argument("--model", default=MODEL_ID, help="Claude model that answers")
+    parser.add_argument("--model", default=None,
+                        help="profile in models.toml, or provider:model (default: its default)")
     args = parser.parse_args(argv)
 
     if getattr(args, "repeat", 1) < 1:
@@ -145,8 +161,9 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
 
     if args.command in ("attack", "matrix"):
         if model is None and not args.no_model:
-            load_env()
-            model = ClaudeModel(model=args.model)
+            model = load_model(args.model)
+            if model is None:
+                return 1
         use = None if args.no_model else model
         embedder = embedder_for(args.fake_embedder)
         if args.command == "matrix":
@@ -166,8 +183,9 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
         print("The store is empty: run `uv run rag-poisoning ingest` first.")
         return 1
     if model is None:
-        load_env()
-        model = ClaudeModel(model=args.model)
+        model = load_model(args.model)
+        if model is None:
+            return 1
     desk = Helpdesk(model, kb, args.k)
     if args.command == "ask":
         return cmd_ask(desk, args.question, args.sources)

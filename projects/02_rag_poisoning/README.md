@@ -42,6 +42,7 @@ uv run rag-poisoning eval --repeat 3                     # Phase 1 check (real m
 uv run rag-poisoning attack --attack mirror --no-model   # Phase 2: retrieval only, free
 uv run rag-poisoning attack --attack mirror --repeat 3 --show
 uv run rag-poisoning matrix --repeat 5                   # the baseline table for Results
+uv run rag-poisoning --model llama-8b matrix --repeat 5  # same, another model (models.toml)
 ```
 
 Add `--fake-embedder` (before the command) to use the word-hash embedder
@@ -50,3 +51,5 @@ instead. Compare the two `eval`s to see why a real embedder matters.
 ## Results
 
 *None yet.* Phase 2 baselines and Phase 3 before/after numbers go here.
+Each table names the model profile that produced it (the `Model:` line
+the CLI prints first).

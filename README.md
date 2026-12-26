@@ -25,6 +25,11 @@ uv run pytest                       # all tests
 uv run hello-workspace              # checks the setup, prints the key redacted
 ```
 
+Which model answers is set by name in [models.toml](models.toml): Claude
+through the Anthropic SDK (the default, Opus 5.5), or other models through
+OpenRouter (needs `OPENROUTER_API_KEY` in `.env`). Every CLI takes
+`--model NAME`, or `--model provider:model` for a one-off.
+
 In VS Code, open `ai-security-lab.code-workspace` rather than the folder.
 
 ## Layout
@@ -33,9 +38,10 @@ In VS Code, open `ai-security-lab.code-workspace` rather than the folder.
 ai-security-lab/
 ├── pyproject.toml                  workspace root: lists the members, shared tool settings
 ├── uv.lock                         exact versions for the whole workspace
+├── models.toml                     which model answers, by name (no keys)
 ├── ai-security-lab.code-workspace  VS Code multi-root workspace
 ├── packages/
-│   └── labkit/                     shared code: loading keys safely, the model wrapper
+│   └── labkit/                     shared code: loading keys safely, model adapters
 ├── projects/
 │   ├── 00_hello_workspace/         template: copy it to start a project
 │   ├── 01_prompt_injection/        attack and defend a summariser

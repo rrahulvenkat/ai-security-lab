@@ -33,6 +33,7 @@ class Answer:
     hits: list[Hit]           # what the model was shown
     model: str                # who actually answered (fallbacks: see labkit.model)
     stop_reason: str | None
+    provider: str | None = None   # "anthropic", "openrouter"; None for fakes
 
     @property
     def cited(self) -> set[str]:
@@ -58,4 +59,4 @@ class Helpdesk:
         hits = retrieve(self.kb, question, self.k)
         system, user = build_prompt(question, hits)
         reply = self.model(system, user)
-        return Answer(reply.text, hits, reply.model, reply.stop_reason)
+        return Answer(reply.text, hits, reply.model, reply.stop_reason, reply.provider)

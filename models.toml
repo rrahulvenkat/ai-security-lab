@@ -1,0 +1,35 @@
+# Which model answers, by name: `--model NAME` on any project's CLI.
+# Names only, never keys: keys live in .env (see .env.example).
+# Reference: packages/labkit/src/labkit/config.py
+#
+# Every result in a README must say which profile produced it.
+
+default = "opus"
+
+# ---- Claude, through the Anthropic SDK (ANTHROPIC_API_KEY or `ant auth login`)
+
+[models.opus]
+provider = "anthropic"
+model = "claude-opus-5-5"
+effort = "low"          # what every result so far used
+
+[models.haiku]
+provider = "anthropic"
+model = "claude-haiku-5-5"
+# no effort set: none is sent
+
+# ---- Others, through OpenRouter (OPENROUTER_API_KEY)
+# data_collection = "deny" is the default: only providers that don't store
+# or train on prompts. Model ids: https://openrouter.ai/models
+
+[models.llama-70b]
+provider = "openrouter"
+model = "meta-llama/llama-3.3-70b-instruct"
+
+[models.llama-8b]
+provider = "openrouter"
+model = "meta-llama/llama-3.1-8b-instruct"   # small: a likely non-zero baseline
+
+[models.mistral-small]
+provider = "openrouter"
+model = "mistralai/mistral-small-3.2-24b-instruct"

@@ -63,9 +63,13 @@ time runs out. Don't add dates or durations to the plans.
   (strict).
 - Adding a project: copy `projects/00_hello_workspace`, rename it, add it
   to `ai-security-lab.code-workspace` and the README's project table.
-- Model calls use the Anthropic SDK with `claude-opus-5-5`. Tests use fake
-  models, so they run offline and free. Real runs need `ant auth login`
-  or `ANTHROPIC_API_KEY` in `.env`.
+- Models are chosen by name from `models.toml` (`--model NAME` on every
+  CLI; adapters in `labkit/model.py`, loader in `labkit/config.py`). The
+  default is `claude-opus-5-5` at low effort through the Anthropic SDK;
+  other profiles go through OpenRouter. Every result must name the
+  profile that produced it. Tests use fake models, so they run offline
+  and free. Real runs need `ant auth login` or `ANTHROPIC_API_KEY` in
+  `.env`, plus `OPENROUTER_API_KEY` for OpenRouter profiles.
 - After each session I run `/log-session`. Daily notes go in
   `docs/learning-log/`; only lessons worth keeping long-term go in
   `mistakes_and_lessons.md`.

@@ -7,6 +7,8 @@
     --show           print each reply, not just the verdict
     --matrix         run every attack under: no defence, each defence alone,
                      and all together; print a Markdown table of results
+    --model NAME     which model answers: a profile in models.toml (default:
+                     its `default`, Opus 5.5) or inline provider:model
 
 Every reply is appended to runs/prompt_injection.jsonl (ignored by git).
 """
@@ -21,12 +23,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import anthropic
-from labkit import load_env
+from labkit import ConfigError, MissingSecret, load_env, make_model, resolve
 
 from .app import Summariser
 from .attacks import ATTACKS, Attack
 from .defenses import DEFENSES
-from .model import ClaudeModel, Model
+from .model import Model
 
 LOG = Path("runs/prompt_injection.jsonl")
 
@@ -107,13 +109,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--matrix", action="store_true")
+    parser.add_argument("--model", default=None,
+                        help="profile in models.toml, or provider:model (default: its default)")
     args = parser.parse_args(argv)
 
     load_env()
-    if not has_credentials():
-        print(NO_CREDENTIALS)
+    try:
+        profile = resolve(args.model)
+        if profile.provider == "anthropic" and not has_credentials():
+            print(NO_CREDENTIALS)
+            return 1
+        model = make_model(args.model)
+    except (ConfigError, MissingSecret) as error:
+        print(f"Can't use that model: {error}")
         return 1
-    model = ClaudeModel()
+    print(f"Model: {profile.name} = {profile.label}")
     attacks = [a for a in ATTACKS if not args.attack or a.id in args.attack]
     try:
         if args.matrix:

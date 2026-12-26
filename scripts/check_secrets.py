@@ -13,8 +13,9 @@ import sys
 # Long enough that test strings like "sk-ant-FAKE" don't match.
 PATTERNS = {
     "Anthropic key": re.compile(r"sk-ant-[A-Za-z0-9_\-]{32,}"),
-    # (?!ant-): "not followed by ant-", so an Anthropic key isn't reported twice.
-    "OpenAI-style key": re.compile(r"\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_\-]{32,}"),
+    "OpenRouter key": re.compile(r"\bsk-or-v1-[0-9a-f]{32,}"),
+    # (?!ant-|or-): not an Anthropic or OpenRouter key, so none is reported twice.
+    "OpenAI-style key": re.compile(r"\bsk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_\-]{32,}"),
     "AWS access key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "GitHub token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
     "Hugging Face token": re.compile(r"\bhf_[A-Za-z0-9]{30,}\b"),
