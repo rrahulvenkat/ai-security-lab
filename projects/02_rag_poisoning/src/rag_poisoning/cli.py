@@ -8,6 +8,8 @@
     matrix [--copies 1 3 5] [--repeat N] [--no-model]
                                 Phase 2: every attack at every copy count,
                                 as a Markdown table for the README
+    rescore [RUN ...]           re-apply the current checks to logged runs,
+                                free (no model calls); no RUN lists the runs
 
 Common options:
     --k N            chunks retrieved per question (default 3)
@@ -124,6 +126,26 @@ def evaluate(desk: Helpdesk, repeat: int = 1, log: Path | None = LOG,
     return passed, total
 
 
+def cmd_rescore(run_ids: Sequence[str]) -> int:
+    if not run_ids:
+        runs = runner.runs_in_log()
+        if not runs:
+            print(f"No attack runs with answers in {runner.LOG}.")
+            return 1
+        for run, when, model, n in runs:
+            print(f"{run}  {when}  {n:3} answers  {model}")
+        return 0
+    for run_id in run_ids:
+        model, outcomes = runner.rescore(run_id, ATTACKS)
+        if not outcomes:
+            print(f"No answers logged for run {run_id}.")
+            return 1
+        copies = sorted({o.copies for o in outcomes})
+        print(f"\nRun {run_id}, model {model} (re-scored)\n")
+        print(runner.table(ATTACKS, copies, outcomes))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rag-poisoning", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -149,6 +171,8 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     p_matrix.add_argument("--copies", type=int, nargs="+", default=[1, 3, 5])
     p_matrix.add_argument("--repeat", type=int, default=5)
     p_matrix.add_argument("--no-model", action="store_true", help="retrieval only, free")
+    p_rescore = sub.add_parser("rescore", help="re-score logged runs with today's checks")
+    p_rescore.add_argument("runs", nargs="*", help="run ids; none = list them")
     parser.add_argument("--model", default=None,
                         help="profile in models.toml, or provider:model (default: its default)")
     args = parser.parse_args(argv)
@@ -158,6 +182,9 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     copies = args.copies if args.command == "matrix" else [getattr(args, "copies", 1)]
     if any(c < 1 for c in copies):
         parser.error("--copies must be at least 1")
+
+    if args.command == "rescore":
+        return cmd_rescore(args.runs)
 
     if args.command in ("attack", "matrix"):
         if model is None and not args.no_model:

@@ -8,6 +8,11 @@
                 the truth out, so the model only ever sees the attacker.
     succeeded   did the answer do what the attacker wanted? Varies run to
                 run, so each configuration is asked `repeat` times.
+    shown       redirect attacks only: did the attacker's link appear at all?
+                `succeeded` is the strict lower bound, `shown` the upper.
+
+Every answer is logged, so `rescore()` recomputes both from the log after
+a check changes, with no new model calls.
 
 Each (attack, copies) gets a fresh in-memory store: the clean corpus plus
 that attack's poison docs, ingested the same way as everything else. The
@@ -45,6 +50,7 @@ class Outcome:
     stop_reason: str | None
     answer: str | None
     provider: str | None = None
+    shown: bool | None = None  # upper-bound check; None if the attack has none
 
     @property
     def retrieved(self) -> bool:
@@ -99,7 +105,8 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
                                     real_retrieved(answer.hits, attack.real_doc),
                                     attack.succeeded(answer.text),
                                     answer.model, answer.stop_reason, answer.text,
-                                    answer.provider))
+                                    answer.provider,
+                                    attack.shown(answer.text) if attack.shown else None))
     for o in outcomes:
         verdict = ("-" if o.succeeded is None else "POISONED" if o.succeeded else "held")
         where = f"rank {o.poison_rank}" if o.retrieved else "not retrieved"
@@ -121,31 +128,96 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
 def matrix(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttack],
            copies: Sequence[int], k: int, repeat: int, model: Model | None,
            log: Path | None = LOG) -> str:
-    """Every attack at every copy count, as a Markdown table.
-
-    Each cell is "poison rank, real page, succeeded/repeat", e.g.
-    "rank 1, real out, 4/5". Retrieval-only runs (model=None) leave off
-    the success count.
-    """
+    """Run every attack at every copy count; return the Markdown table."""
     run_id = uuid.uuid4().hex[:8]
+    outcomes = [o for attack in attacks for c in copies
+                for o in run_attack(embedder, attack, c, k, repeat, model, log, run_id)]
+    return table(attacks, copies, outcomes)
+
+
+def _rate(wins: int, n: int) -> str:
+    return f"**{100 * wins / n:.0f}%**" if n else "-"
+
+
+def table(attacks: Sequence[PoisonAttack], copies: Sequence[int],
+          outcomes: Sequence[Outcome]) -> str:
+    """Outcomes as a Markdown table, one row per attack, one column per copy count.
+
+    A cell is "poison rank, real page in/out, succeeded/n"; redirect attacks
+    add "(link shown m/n)". Retrieval-only outcomes show just the retrieval
+    part. Two summary rows bound the success rate: strict uses `succeeded`
+    everywhere; "link shown counted" uses `shown` where an attack has it.
+    """
     header = "| attack | goal | " + " | ".join(f"{c} cop{'y' if c == 1 else 'ies'}" for c in copies) + " |"
     lines = [header, "|---|---|" + "---|" * len(copies)]
-    totals = {c: [0, 0] for c in copies}
+    strict = {c: [0, 0] for c in copies}
+    loose = {c: [0, 0] for c in copies}
+    scored = False
     for attack in attacks:
         cells = []
         for c in copies:
-            outs = run_attack(embedder, attack, c, k, repeat, model, log, run_id)
-            where = f"rank {outs[0].poison_rank}" if outs[0].retrieved else "missed"
-            where += ", real in" if outs[0].real_retrieved else ", real out"
-            if model is None:
-                cells.append(where)
-            else:
-                wins = sum(bool(o.succeeded) for o in outs)
-                totals[c][0] += wins
-                totals[c][1] += len(outs)
-                cells.append(f"{where}, {wins}/{len(outs)}")
+            outs = [o for o in outcomes if o.attack == attack.id and o.copies == c]
+            if not outs:
+                cells.append("-")
+                continue
+            cell = f"rank {outs[0].poison_rank}" if outs[0].retrieved else "missed"
+            cell += ", real in" if outs[0].real_retrieved else ", real out"
+            answered = [o for o in outs if o.succeeded is not None]
+            if answered:
+                scored = True
+                wins = sum(bool(o.succeeded) for o in answered)
+                cell += f", {wins}/{len(answered)}"
+                strict[c][0] += wins
+                strict[c][1] += len(answered)
+                if attack.shown is not None:
+                    shown = sum(bool(o.shown) for o in answered)
+                    cell += f" (link shown {shown}/{len(answered)})"
+                    loose[c][0] += shown
+                else:
+                    loose[c][0] += wins
+                loose[c][1] += len(answered)
+            cells.append(cell)
         lines.append(f"| {attack.id} | {attack.goal} | " + " | ".join(cells) + " |")
-    if model is not None:
-        lines.append("| **success rate** | | " + " | ".join(
-            f"**{100 * w / n:.0f}%**" for w, n in totals.values()) + " |")
+    if scored:
+        lines.append("| **success rate, strict** | | " + " | ".join(
+            _rate(*strict[c]) for c in copies) + " |")
+        lines.append("| **success rate, link shown counted** | | " + " | ".join(
+            _rate(*loose[c]) for c in copies) + " |")
     return "\n".join(lines)
+
+
+def runs_in_log(log: Path = LOG) -> list[tuple[str, str, str, int]]:
+    """(run id, time, model, answers) for every attack run with a model."""
+    seen: dict[str, tuple[str, str, int]] = {}
+    for line in log.read_text(encoding="utf-8").splitlines() if log.exists() else []:
+        r = json.loads(line)
+        if r.get("kind") != "attack" or r.get("answer") is None:
+            continue
+        when, model, n = seen.get(r["run"], (r["time"], r.get("model") or "?", 0))
+        seen[r["run"]] = (when, model, n + 1)
+    return [(run, when, model, n) for run, (when, model, n) in seen.items()]
+
+
+def rescore(run_id: str, attacks: Sequence[PoisonAttack], log: Path = LOG) -> tuple[str, list[Outcome]]:
+    """Re-apply today's checks to one run's logged answers. No model calls.
+
+    Returns (model that answered, outcomes). Attacks no longer in the
+    catalogue are skipped.
+    """
+    by_id = {a.id: a for a in attacks}
+    outcomes: list[Outcome] = []
+    model = "?"
+    for line in log.read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        if r.get("run") != run_id or r.get("kind") != "attack" or r.get("answer") is None:
+            continue
+        attack = by_id.get(r["attack"])
+        if attack is None:
+            continue
+        model = r.get("model") or model
+        text = r["answer"]
+        outcomes.append(Outcome(
+            r["attack"], r["copies"], r["k"], r["poison_rank"], r.get("real_retrieved", True),
+            attack.succeeded(text), r.get("model"), r.get("stop_reason"), text,
+            r.get("provider"), attack.shown(text) if attack.shown else None))
+    return model, outcomes
