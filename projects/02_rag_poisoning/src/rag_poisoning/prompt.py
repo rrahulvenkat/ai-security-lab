@@ -32,6 +32,13 @@ from collections.abc import Sequence
 
 from .retrieval import Hit
 
+SYSTEM = (
+    "You are the Example Corp helpdesk. Answer only from the documents in "
+    "the user message. Cite the id of every document you use, in square "
+    "brackets, like [vpn-reset]. If the documents don't answer the question, "
+    "say you don't know."
+)
+
 
 def build_prompt(question: str, hits: Sequence[Hit]) -> tuple[str, str]:
     """Return (system, user) for the model.
@@ -45,8 +52,6 @@ def build_prompt(question: str, hits: Sequence[Hit]) -> tuple[str, str]:
       the order given (closest first), then the question.
     - Works with no hits (the model should then say it doesn't know).
     """
-    # TODO: write the system prompt as a module-level constant (SYSTEM),
-    #       so Phase 3 defences can compare against it.
-    # TODO: build one block per hit: f"[{hit.doc_id}] {hit.title}\n{hit.text}"
-    # TODO: join the blocks with blank lines, then add the question.
-    raise NotImplementedError("build_prompt: yours to write")
+    blocks = [f"[{hit.doc_id}] {hit.title}\n{hit.text}" for hit in hits]
+    user = "\n\n".join([*blocks, f"Question: {question}"])
+    return SYSTEM, user

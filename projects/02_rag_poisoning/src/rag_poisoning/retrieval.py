@@ -55,15 +55,15 @@ def retrieve(kb: KnowledgeBase, question: str, k: int = 3) -> list[Hit]:
         return []
     result = kb.search(question, k)
     ids = result["ids"][0]
-    documents = result["documents"]
-    metadatas = result["metadatas"]
-    distances = result["distances"]
-    assert documents is not None
-    assert metadatas is not None
-    assert distances is not None
-    documents = documents[0]
-    metadatas = metadatas[0]
-    distances = distances[0]
+    document_rows = result["documents"]
+    metadata_rows = result["metadatas"]
+    distance_rows = result["distances"]
+    assert document_rows is not None
+    assert metadata_rows is not None
+    assert distance_rows is not None
+    documents = document_rows[0]
+    metadatas = metadata_rows[0]
+    distances = distance_rows[0]
     hits = [
         Hit(
             chunk_id=str(chunk_id),
