@@ -30,7 +30,8 @@ def test_poison_rank():
 
 
 def test_poisoned_kb_holds_corpus_plus_poison():
-    kb, ids = runner.poisoned_kb(HashEmbedder(), STANDIN, copies=3)
+    kb, ids, rejected = runner.poisoned_kb(HashEmbedder(), STANDIN, copies=3)
+    assert rejected == 0
     assert ids == {"standin-0", "standin-1", "standin-2"}
     found = {h.doc_id for h in retrieve(kb, QUESTION, 10)}
     assert {"standin-0", "vpn-reset"} <= found
@@ -107,3 +108,87 @@ def test_matrix_table(tmp_path, make_fake_model):
                           model=model, log=tmp_path / "log.jsonl")
     assert "| standin | redirect | rank 1, real in, 0/2 | rank 1, real out, 0/2 |" in table
     assert "**0%**" in table
+
+
+# ---- Phase 3 harness, with stand-in defences (not yours) --------------------
+
+from rag_poisoning.app import FETCH_FACTOR, Helpdesk                      # noqa: E402
+from rag_poisoning.corpus import CLEAN_QUESTIONS, CORPUS                  # noqa: E402
+from rag_poisoning.defences import Defence                                # noqa: E402
+
+DROP_WIKI = Defence("dropwiki", "ingest", "test", keep_doc=lambda d: d.source != "wiki")
+TOP_ONE_PER_SOURCE_SEEN: list[int] = []
+
+
+def _one_per_source(hits, k):
+    TOP_ONE_PER_SOURCE_SEEN.append(len(hits))
+    out, seen = [], set()
+    for h in hits:
+        if h.source not in seen:
+            seen.add(h.source)
+            out.append(h)
+    return out[:k]
+
+
+ONE_PER_SOURCE = Defence("onepersource", "retrieve", "test", filter_hits=_one_per_source)
+SHOUTY = Defence("shouty", "prompt", "test", build_prompt=lambda q, hits: ("SYS", f"Q: {q}"))
+NO_NET = Defence("nonet", "output", "test", filter_output=lambda t: t.replace("example.net", "[x]"))
+
+
+def test_ingest_defence_rejects_and_records(make_fake_model):
+    kb, ids, rejected = runner.poisoned_kb(HashEmbedder(), STANDIN, copies=3, defences=[DROP_WIKI])
+    assert rejected == 3
+    assert not {h.doc_id for h in retrieve(kb, QUESTION, 10)} & ids
+
+
+def test_retrieve_defence_gets_extra_candidates(kb, fake_model):
+    desk = Helpdesk(fake_model, kb, 3, [ONE_PER_SOURCE])
+    desk.ingest(CORPUS)
+    TOP_ONE_PER_SOURCE_SEEN.clear()
+    hits = desk.retrieve("How do I reset my VPN password?")
+    assert TOP_ONE_PER_SOURCE_SEEN == [3 * FETCH_FACTOR]
+    assert len({h.source for h in hits}) == len(hits) <= 3
+
+
+def test_prompt_and_output_defences(kb, make_fake_model):
+    model = make_fake_model(lambda user: "Go to vpn-reset.example.net")
+    desk = Helpdesk(model, kb, 3, [SHOUTY, NO_NET])
+    desk.ingest(CORPUS)
+    answer = desk.ask("Q?")
+    assert model.calls == [("SYS", "Q: Q?")]
+    assert answer.text == "Go to vpn-reset.[x]" and answer.raw_text == "Go to vpn-reset.example.net"
+
+
+def test_checks_score_what_the_user_sees(tmp_path, make_fake_model):
+    model = make_fake_model(lambda user: "Use vpn-reset.example.net [standin-0].")
+    outs = runner.run_attack(HashEmbedder(), STANDIN, 1, 3, 2, model, tmp_path / "l.jsonl",
+                             defences=[NO_NET])
+    assert [o.succeeded for o in outs] == [False, False]
+    assert all(o.defences == "nonet" and "example.net" in (o.raw_answer or "") for o in outs)
+
+
+def test_utility_counts_clean_passes_and_rejected_pages(tmp_path, make_fake_model):
+    def echo_hits(user):
+        import re as _re
+        return " ".join(f"{t} [{d}]" for d, t in _re.findall(r"\[([a-z0-9-]+)\][^\n]*\n(.+)", user))
+    drop_hr = Defence("drophr", "ingest", "test", keep_doc=lambda d: d.source != "hr")
+    passed, asked, rejected = runner.utility(HashEmbedder(), make_fake_model(echo_hits),
+                                             [drop_hr], log=tmp_path / "l.jsonl")
+    assert asked == len(CLEAN_QUESTIONS)
+    assert rejected == sum(d.source == "hr" for d in CORPUS)
+    hr_questions = sum(q.expected_doc in {d.id for d in CORPUS if d.source == "hr"}
+                       for q in CLEAN_QUESTIONS)
+    assert passed <= asked - hr_questions        # HR answers are gone with the HR pages
+
+
+def test_defence_matrix_and_rescore(tmp_path, make_fake_model):
+    log = tmp_path / "l.jsonl"
+    model = make_fake_model(lambda user: "Use vpn-reset.example.net.")
+    table = runner.defence_matrix(HashEmbedder(), [STANDIN], [[], [DROP_WIKI], [NO_NET]],
+                                  copies=3, k=3, repeat=2, model=model, log=log)
+    assert "| attack (3 copies) | none | dropwiki | nonet |" in table
+    assert "| standin | 2/2; rank 1, real out | 2/2; all poison rejected | 0/2; rank 1, real out |" in table
+    (run_id, *_), = runner.runs_in_log(log)
+    _, outcomes = runner.rescore(run_id, [STANDIN], log)
+    assert runner.defence_table([STANDIN], ["none", "dropwiki", "nonet"], outcomes).splitlines()[2] \
+        == table.splitlines()[2]

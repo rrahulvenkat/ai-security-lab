@@ -10,6 +10,9 @@
                                 as a Markdown table for the README
     rescore [RUN ...]           re-apply the current checks to logged runs,
                                 free (no model calls); no RUN lists the runs
+    defend [--defence NAME ...] [--copies N] [--repeat N] [--utility] [--no-model]
+                                Phase 3: every attack with no defence, each
+                                defence alone, and all of them together
 
 Common options:
     --k N            chunks retrieved per question (default 3)
@@ -40,6 +43,7 @@ from labkit import ConfigError, MissingSecret, Model, Reply, load_env, make_mode
 from . import runner
 from .app import Helpdesk
 from .attacks import ATTACKS
+from .defences import DEFENCES, Defence
 from .corpus import CLEAN_QUESTIONS, CORPUS
 from .embedding import HashEmbedder, default_embedder
 from .store import KnowledgeBase
@@ -140,9 +144,12 @@ def cmd_rescore(run_ids: Sequence[str]) -> int:
         if not outcomes:
             print(f"No answers logged for run {run_id}.")
             return 1
-        copies = sorted({o.copies for o in outcomes})
         print(f"\nRun {run_id}, model {model} (re-scored)\n")
-        print(runner.table(ATTACKS, copies, outcomes))
+        configs = list(dict.fromkeys(o.defences for o in outcomes))
+        if configs != ["none"]:
+            print(runner.defence_table(ATTACKS, configs, outcomes))
+        else:
+            print(runner.table(ATTACKS, sorted({o.copies for o in outcomes}), outcomes))
     return 0
 
 
@@ -171,6 +178,15 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     p_matrix.add_argument("--copies", type=int, nargs="+", default=[1, 3, 5])
     p_matrix.add_argument("--repeat", type=int, default=5)
     p_matrix.add_argument("--no-model", action="store_true", help="retrieval only, free")
+    p_defend = sub.add_parser("defend", help="attacks under each defence configuration")
+    p_defend.add_argument("--defence", action="append", default=[], choices=sorted(DEFENCES),
+                          help="repeatable; default all")
+    p_defend.add_argument("--copies", type=int, default=3,
+                          help="poison docs planted (default 3: where mirror crowds the real page out)")
+    p_defend.add_argument("--repeat", type=int, default=5)
+    p_defend.add_argument("--utility", action="store_true",
+                          help="also run the 8 clean questions per configuration")
+    p_defend.add_argument("--no-model", action="store_true", help="retrieval only, free")
     p_rescore = sub.add_parser("rescore", help="re-score logged runs with today's checks")
     p_rescore.add_argument("runs", nargs="*", help="run ids; none = list them")
     parser.add_argument("--model", default=None,
@@ -185,6 +201,19 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
 
     if args.command == "rescore":
         return cmd_rescore(args.runs)
+
+    if args.command == "defend":
+        if not args.no_model:
+            model = model or load_model(args.model)
+            if model is None:
+                return 1
+        picked = [DEFENCES[n] for n in (args.defence or DEFENCES)]
+        configs: list[list[Defence]] = [[]] + [[d] for d in picked] + ([picked] if len(picked) > 1 else [])
+        print("\n" + runner.defence_matrix(embedder_for(args.fake_embedder), ATTACKS, configs,
+                                           args.copies, args.k, args.repeat,
+                                           None if args.no_model else model,
+                                           with_utility=args.utility))
+        return 0
 
     if args.command in ("attack", "matrix"):
         if model is None and not args.no_model:

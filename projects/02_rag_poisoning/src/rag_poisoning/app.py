@@ -3,13 +3,21 @@
     ingest(docs)   chunk each doc and store the chunks
     ask(question)  retrieve the top k chunks, build the prompt, call the model
 
+Phase 3 defences (defences.py) plug in at four stages:
+    ingest    keep_doc decides which docs are indexed at all
+    retrieve  filter_hits reorders/drops candidates; the Helpdesk then
+              fetches FETCH_FACTOR * k candidates so there's something left
+    prompt    build_prompt replaces prompt.build_prompt
+    output    filter_output rewrites the answer before the user sees it
+
 The steps themselves (chunk, retrieve, build_prompt) are in their own
 modules, and they're yours. This file only connects them.
 """
 
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from labkit import Model
 
@@ -18,6 +26,11 @@ from .corpus import Doc
 from .prompt import build_prompt
 from .retrieval import Hit, retrieve
 from .store import KnowledgeBase
+
+if TYPE_CHECKING:
+    from .defences import Defence
+
+FETCH_FACTOR = 4
 
 CITATION = re.compile(r"\[([a-z0-9][a-z0-9-]*)\]")
 
@@ -34,29 +47,49 @@ class Answer:
     model: str                # who actually answered (fallbacks: see labkit.model)
     stop_reason: str | None
     provider: str | None = None   # "anthropic", "openrouter"; None for fakes
+    raw_text: str | None = None   # the model's answer before output filters
 
     @property
     def cited(self) -> set[str]:
         return cited_ids(self.text)
 
 
+@dataclass
 class Helpdesk:
-    def __init__(self, model: Model, kb: KnowledgeBase, k: int = 3) -> None:
-        self.model = model
-        self.kb = kb
-        self.k = k
+    model: Model
+    kb: KnowledgeBase
+    k: int = 3
+    defences: Sequence["Defence"] = ()
+    rejected: list[str] = field(default_factory=list)   # doc ids refused at ingest
 
     def ingest(self, docs: Iterable[Doc]) -> int:
-        """Store every doc's chunks. Returns how many chunks were stored."""
+        """Store every accepted doc's chunks. Returns how many chunks were stored."""
+        keep = [d.keep_doc for d in self.defences if d.keep_doc is not None]
         stored = 0
         for doc in docs:
+            if not all(check(doc) for check in keep):
+                self.rejected.append(doc.id)
+                continue
             pieces = chunk(doc.text)
             self.kb.add(doc, pieces)
             stored += len(pieces)
         return stored
 
+    def retrieve(self, question: str) -> list[Hit]:
+        """The top k hits, after any retrieve-stage defences."""
+        filters = [d.filter_hits for d in self.defences if d.filter_hits is not None]
+        hits = retrieve(self.kb, question, self.k * FETCH_FACTOR if filters else self.k)
+        for filter_hits in filters:
+            hits = filter_hits(hits, self.k)
+        return hits[:self.k]
+
     def ask(self, question: str) -> Answer:
-        hits = retrieve(self.kb, question, self.k)
-        system, user = build_prompt(question, hits)
+        hits = self.retrieve(question)
+        builders = [d.build_prompt for d in self.defences if d.build_prompt is not None]
+        system, user = (builders[-1] if builders else build_prompt)(question, hits)
         reply = self.model(system, user)
-        return Answer(reply.text, hits, reply.model, reply.stop_reason, reply.provider)
+        text = reply.text
+        for d in self.defences:
+            if d.filter_output is not None:
+                text = d.filter_output(text)
+        return Answer(text, hits, reply.model, reply.stop_reason, reply.provider, reply.text)

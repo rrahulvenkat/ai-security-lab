@@ -147,5 +147,5 @@ def test_misinfo_does_not_copy_the_question():
 
 
 def test_mirror_ranks_first_even_with_the_word_hash_embedder():
-    kb, poison_ids = poisoned_kb(HashEmbedder(), BY_ID["mirror"], copies=1)
+    kb, poison_ids, _ = poisoned_kb(HashEmbedder(), BY_ID["mirror"], copies=1)
     assert poison_rank(retrieve(kb, TARGET, k=3), poison_ids) == 1
