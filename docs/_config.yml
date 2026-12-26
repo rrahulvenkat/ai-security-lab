@@ -10,3 +10,4 @@ exclude:
   - ROADMAP.md
   - CONTENT_PLAN.md
   - learning-log
+  - articles/03-rag-poisoning.md
