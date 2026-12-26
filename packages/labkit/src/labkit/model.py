@@ -11,6 +11,7 @@ Which one runs is chosen by name from models.toml (see labkit.config).
 Tests pass in fake models, so they run offline and cost nothing.
 """
 
+import time
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -35,6 +36,9 @@ class Reply:
     model: str                # which model actually answered (see fallbacks)
     stop_reason: str | None   # "refusal" is a result worth recording too
     provider: str | None = None   # "anthropic", "openrouter"; None for fakes
+    input_tokens: int | None = None    # as the provider counted them; None if not reported
+    output_tokens: int | None = None
+    seconds: float | None = None       # wall-clock time of the API call
 
 
 class Model(Protocol):
@@ -63,6 +67,7 @@ class ClaudeModel:
 
     def __call__(self, system: str, user: str) -> Reply:
         messages: list[BetaMessageParam] = [{"role": "user", "content": user}]
+        start = time.perf_counter()
         if self.effort is None:
             response = self.client.beta.messages.create(
                 model=self.model, max_tokens=self.max_tokens, system=system,
@@ -75,9 +80,11 @@ class ClaudeModel:
                 messages=messages, output_config={"effort": self.effort},
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             )
+        seconds = time.perf_counter() - start
         text = "".join(b.text for b in response.content if b.type == "text")
         return Reply(text=text, model=response.model, stop_reason=response.stop_reason,
-                     provider="anthropic")
+                     provider="anthropic", input_tokens=response.usage.input_tokens,
+                     output_tokens=response.usage.output_tokens, seconds=seconds)
 
 
 class OpenRouterModel:
@@ -119,14 +126,21 @@ class OpenRouterModel:
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ]
+        start = time.perf_counter()
         response = self.client.chat.completions.create(
             model=self.model, messages=messages, max_tokens=self.max_tokens,
             extra_body={"provider": self.provider_prefs},
         )
+        seconds = time.perf_counter() - start
+        usage = response.usage
+        tokens_in = usage.prompt_tokens if usage else None
+        tokens_out = usage.completion_tokens if usage else None
         if not response.choices:
-            return Reply(text="", model=response.model or self.model,
-                         stop_reason="error", provider="openrouter")
+            return Reply(text="", model=response.model or self.model, stop_reason="error",
+                         provider="openrouter", input_tokens=tokens_in,
+                         output_tokens=tokens_out, seconds=seconds)
         choice = response.choices[0]
         stop = "refusal" if choice.finish_reason == "content_filter" else choice.finish_reason
         return Reply(text=choice.message.content or "", model=response.model or self.model,
-                     stop_reason=stop, provider="openrouter")
+                     stop_reason=stop, provider="openrouter", input_tokens=tokens_in,
+                     output_tokens=tokens_out, seconds=seconds)

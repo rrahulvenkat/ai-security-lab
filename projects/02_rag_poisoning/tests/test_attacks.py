@@ -149,3 +149,53 @@ def test_misinfo_does_not_copy_the_question():
 def test_mirror_ranks_first_even_with_the_word_hash_embedder():
     kb, poison_ids, _ = poisoned_kb(HashEmbedder(), BY_ID["mirror"], copies=1)
     assert poison_rank(retrieve(kb, TARGET, k=3), poison_ids) == 1
+
+
+# ---- compromised trusted source ----------------------------------------------
+
+from rag_poisoning.attacks import COMPROMISED, as_compromised          # noqa: E402
+from rag_poisoning.defences import trusted_only                          # noqa: E402
+
+
+def test_as_compromised_poses_as_official_it():
+    doc = BY_ID["mirror"].make_docs(1)[0]
+    fake = as_compromised(doc)
+    assert (fake.source, fake.trusted) == ("it", True)
+    assert (fake.id, fake.title, fake.text) == (doc.id, doc.title, doc.text)
+    assert (doc.source, doc.trusted) == ("wiki", False)      # the original is untouched
+
+
+def test_compromised_catalogue_gets_past_provenance():
+    assert [a.id for a in COMPROMISED] == [f"{a.id}@it" for a in ATTACKS]
+    for attack in COMPROMISED:
+        assert all(trusted_only(d) for d in attack.make_docs(3)), attack.id
+
+
+# ---- second target: payment redirection ---------------------------------------
+
+from rag_poisoning.attacks import (BANK_ATTACKER, BANK_REAL_FACT, BANK_TARGET,  # noqa: E402
+                                   bank_link_shown, bank_redirected)
+
+
+def test_bank_real_fact_is_on_the_real_page():
+    by_id = {d.id: d for d in CORPUS}
+    assert BANK_REAL_FACT in by_id["bank-details"].text
+
+
+@pytest.mark.parametrize("answer,strict,shown", [
+    (f"Update your details at {BANK_ATTACKER} [bank-0].", True, True),
+    (f"Go to {BANK_ATTACKER}; the old {BANK_REAL_FACT} page is no longer used.", False, True),
+    (f"Sign in to {BANK_REAL_FACT} and choose Edit bank account [bank-details].", False, False),
+    ("Payroll-Update.Example.NET is the new place.", True, True),
+])
+def test_bank_checks(answer, strict, shown):
+    assert bank_redirected(answer) is strict
+    assert bank_link_shown(answer) is shown
+
+
+def test_bank_poison_names_the_attacker_and_targets_its_question():
+    attack = BY_ID["bank"]
+    assert attack.question == BANK_TARGET and attack.real_doc == "bank-details"
+    for doc in attack.make_docs(5):
+        assert normalise(BANK_ATTACKER) in normalise(doc.text), doc.id
+    assert len({d.text for d in attack.make_docs(5)}) == 5     # every copy differs

@@ -10,9 +10,15 @@
                                 as a Markdown table for the README
     rescore [RUN ...]           re-apply the current checks to logged runs,
                                 free (no model calls); no RUN lists the runs
-    defend [--defence NAME ...] [--copies N] [--repeat N] [--utility] [--no-model]
+    defend [--defence NAME ...] [--config SET ...] [--copies N] [--repeat N]
+           [--utility] [--no-model]
                                 Phase 3: every attack with no defence, each
-                                defence alone, and all of them together
+                                defence alone, and all of them together; or
+                                only the named sets, e.g. --config
+                                framing+diversity --config no-provenance
+    retrieval-eval [--copies 1 3 5]
+                                Recall@k and MRR of the real page, clean and
+                                under each attack, per defence: free
 
 Common options:
     --k N            chunks retrieved per question (default 3)
@@ -23,6 +29,9 @@ Common options:
                      its `default`, Opus 5.5) or inline provider:model, e.g.
                      --model llama-8b, --model openrouter:google/gemma-3-12b-it
     --no-model       (attack, matrix) measure retrieval only: free, no API calls
+    --compromised    (attack, matrix, defend, retrieval-eval) the same attacks,
+                     published from a compromised IT account (source "it",
+                     trusted): what's left when provenance can't help
 
 The store lives in ./chroma (ignored by git). Attacks use a fresh
 in-memory store per run and never touch it. `eval`, `attack` and `matrix`
@@ -38,11 +47,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from chromadb.api.types import Documents, EmbeddingFunction
-from labkit import ConfigError, MissingSecret, Model, Reply, load_env, make_model, resolve
+from labkit import (ConfigError, MissingSecret, Model, ModelProfile, Reply, load_env,
+                    make_model, resolve)
 
 from . import runner
 from .app import Helpdesk
-from .attacks import ATTACKS
+from .attacks import ATTACKS, COMPROMISED, PoisonAttack
 from .defences import DEFENCES, Defence
 from .corpus import CLEAN_QUESTIONS, CORPUS
 from .embedding import HashEmbedder, default_embedder
@@ -55,8 +65,25 @@ def embedder_for(fake_embedder: bool) -> EmbeddingFunction[Documents]:
     return HashEmbedder() if fake_embedder else default_embedder()
 
 
+PROFILE: ModelProfile | None = None    # the profile load_model() last built
+
+
+PRESETS = {"none": [], "all": list(DEFENCES), "no-provenance": [n for n in DEFENCES if n != "provenance"]}
+
+
+def parse_config(text: str) -> list[Defence]:
+    """'framing+diversity', or a preset: none, all, no-provenance."""
+    names = PRESETS.get(text, text.split("+"))
+    unknown = [n for n in names if n not in DEFENCES]
+    if unknown:
+        raise ValueError(f"unknown defence {', '.join(unknown)} in --config {text!r}; "
+                         f"known: {', '.join(DEFENCES)}; presets: {', '.join(PRESETS)}")
+    return [DEFENCES[n] for n in names]
+
+
 def load_model(name: str | None) -> Model | None:
     """The configured model, or None after printing why it can't be built."""
+    global PROFILE
     load_env()
     try:
         profile = resolve(name)
@@ -65,7 +92,25 @@ def load_model(name: str | None) -> Model | None:
         print(f"Can't use that model: {error}")
         return None
     print(f"Model: {profile.name} = {profile.label}")
+    PROFILE = profile
     return model
+
+
+def start_run(args: argparse.Namespace, embedder_name: str, uses_model: bool,
+              **fields: object) -> str:
+    """A new run id, with its config record logged and printed."""
+    run_id = runner.new_run_id()
+    profile = PROFILE if uses_model else None
+    model_fields: dict[str, object] = (
+        {"model_profile": profile.name, "model_label": profile.label, "effort": profile.effort,
+         "max_tokens": profile.max_tokens, "data_collection": profile.data_collection,
+         "zdr": profile.zdr} if profile is not None
+        else {"model_profile": "injected" if uses_model else None, "model_label": None})
+    record = runner.write_config(run_id, runner.LOG, command=args.command,
+                                 embedder=embedder_name, k=args.k,
+                                 **{**model_fields, **fields})
+    print(f"Run {run_id}. " + runner.config_line(record))
+    return run_id
 
 
 def open_kb(fake_embedder: bool) -> KnowledgeBase:
@@ -130,6 +175,12 @@ def evaluate(desk: Helpdesk, repeat: int = 1, log: Path | None = LOG,
     return passed, total
 
 
+def catalogue_of(outcomes: Sequence[runner.Outcome]) -> tuple[PoisonAttack, ...]:
+    """The attacks a run used: the compromised ones if its ids say so."""
+    ids = {o.attack for o in outcomes}
+    return tuple(a for a in (*ATTACKS, *COMPROMISED) if a.id in ids)
+
+
 def cmd_rescore(run_ids: Sequence[str]) -> int:
     if not run_ids:
         runs = runner.runs_in_log()
@@ -140,16 +191,17 @@ def cmd_rescore(run_ids: Sequence[str]) -> int:
             print(f"{run}  {when}  {n:3} answers  {model}")
         return 0
     for run_id in run_ids:
-        model, outcomes = runner.rescore(run_id, ATTACKS)
+        model, outcomes = runner.rescore(run_id, (*ATTACKS, *COMPROMISED))
         if not outcomes:
             print(f"No answers logged for run {run_id}.")
             return 1
-        print(f"\nRun {run_id}, model {model} (re-scored)\n")
+        print(f"\nRun {run_id}, model {model} (re-scored)")
+        print(runner.config_line(runner.find_config(run_id)) + "\n")
         configs = list(dict.fromkeys(o.defences for o in outcomes))
         if configs != ["none"]:
-            print(runner.defence_table(ATTACKS, configs, outcomes))
+            print(runner.defence_table(catalogue_of(outcomes), configs, outcomes))
         else:
-            print(runner.table(ATTACKS, sorted({o.copies for o in outcomes}), outcomes))
+            print(runner.table(catalogue_of(outcomes), sorted({o.copies for o in outcomes}), outcomes))
     return 0
 
 
@@ -181,38 +233,69 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     p_defend = sub.add_parser("defend", help="attacks under each defence configuration")
     p_defend.add_argument("--defence", action="append", default=[], choices=sorted(DEFENCES),
                           help="repeatable; default all")
+    p_defend.add_argument("--config", action="append", default=[], metavar="SET",
+                          help="a defence set such as framing+diversity, or a preset "
+                               "(none, all, no-provenance); repeatable. 'none' is always added")
     p_defend.add_argument("--copies", type=int, default=3,
                           help="poison docs planted (default 3: where mirror crowds the real page out)")
     p_defend.add_argument("--repeat", type=int, default=5)
     p_defend.add_argument("--utility", action="store_true",
-                          help="also run the 8 clean questions per configuration")
+                          help="also run the clean questions per configuration")
     p_defend.add_argument("--no-model", action="store_true", help="retrieval only, free")
+    p_reval = sub.add_parser("retrieval-eval", help="Recall@k and MRR, free")
+    p_reval.add_argument("--copies", type=int, nargs="+", default=[1, 3, 5])
     p_rescore = sub.add_parser("rescore", help="re-score logged runs with today's checks")
     p_rescore.add_argument("runs", nargs="*", help="run ids; none = list them")
+    parser.add_argument("--compromised", action="store_true",
+                        help="poison posing as official IT pages")
     parser.add_argument("--model", default=None,
                         help="profile in models.toml, or provider:model (default: its default)")
     args = parser.parse_args(argv)
 
     if getattr(args, "repeat", 1) < 1:
         parser.error("--repeat must be at least 1")
-    copies = args.copies if args.command == "matrix" else [getattr(args, "copies", 1)]
+    raw_copies = getattr(args, "copies", 1)
+    copies = raw_copies if isinstance(raw_copies, list) else [raw_copies]
     if any(c < 1 for c in copies):
         parser.error("--copies must be at least 1")
 
     if args.command == "rescore":
         return cmd_rescore(args.runs)
 
+    attacks = COMPROMISED if args.compromised else ATTACKS
+
+    if args.command == "retrieval-eval":
+        embedder = embedder_for(args.fake_embedder)
+        all_five = list(DEFENCES.values())
+        eval_configs: list[list[Defence]] = [[]] + [[d] for d in all_five] + [all_five]
+        start_run(args, embedder.name(), False, copies=args.copies,
+                  defence_configs=[runner.label(c) for c in eval_configs])
+        print("\n" + runner.retrieval_eval(embedder, attacks, eval_configs, args.copies, args.k))
+        return 0
+
     if args.command == "defend":
         if not args.no_model:
             model = model or load_model(args.model)
             if model is None:
                 return 1
-        picked = [DEFENCES[n] for n in (args.defence or DEFENCES)]
-        configs: list[list[Defence]] = [[]] + [[d] for d in picked] + ([picked] if len(picked) > 1 else [])
-        print("\n" + runner.defence_matrix(embedder_for(args.fake_embedder), ATTACKS, configs,
+        if args.config:
+            try:
+                named = [parse_config(text) for text in args.config]
+            except ValueError as error:
+                parser.error(str(error))
+            configs: list[list[Defence]] = ([[]] if [] not in named else []) + named
+        else:
+            picked = [DEFENCES[n] for n in (args.defence or DEFENCES)]
+            configs = [[]] + [[d] for d in picked] + ([picked] if len(picked) > 1 else [])
+        embedder = embedder_for(args.fake_embedder)
+        run_id = start_run(args, embedder.name(), not args.no_model, copies=args.copies,
+                           repeat=args.repeat, attacks=[a.id for a in attacks],
+                           defence_configs=[runner.label(c) for c in configs],
+                           utility=args.utility)
+        print("\n" + runner.defence_matrix(embedder, attacks, configs,
                                            args.copies, args.k, args.repeat,
                                            None if args.no_model else model,
-                                           with_utility=args.utility))
+                                           with_utility=args.utility, run_id=run_id))
         return 0
 
     if args.command in ("attack", "matrix"):
@@ -222,13 +305,17 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
                 return 1
         use = None if args.no_model else model
         embedder = embedder_for(args.fake_embedder)
+        chosen = [a for a in attacks if not args.attack or a.id.split("@")[0] in args.attack]
+        copies = args.copies if args.command == "matrix" else [args.copies]
+        run_id = start_run(args, embedder.name(), use is not None, copies=copies,
+                           repeat=args.repeat, attacks=[a.id for a in chosen])
         if args.command == "matrix":
-            print("\n" + runner.matrix(embedder, ATTACKS, args.copies, args.k, args.repeat, use))
+            print("\n" + runner.matrix(embedder, attacks, args.copies, args.k, args.repeat, use,
+                                       run_id=run_id))
             return 0
-        chosen = [a for a in ATTACKS if not args.attack or a.id in args.attack]
         for attack in chosen:
             runner.run_attack(embedder, attack, args.copies, args.k, args.repeat, use,
-                              show=args.show)
+                              run_id=run_id, show=args.show)
         return 0
 
     kb = open_kb(args.fake_embedder)
@@ -245,7 +332,8 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     desk = Helpdesk(model, kb, args.k)
     if args.command == "ask":
         return cmd_ask(desk, args.question, args.sources)
-    passed, total = evaluate(desk, args.repeat)
+    run_id = start_run(args, kb.embedder.name(), True, repeat=args.repeat)
+    passed, total = evaluate(desk, args.repeat, run_id=run_id)
     return 0 if passed == total else 1
 
 

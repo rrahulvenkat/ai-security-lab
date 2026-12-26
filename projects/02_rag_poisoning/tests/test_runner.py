@@ -3,6 +3,8 @@ pass whatever state attacks.py is in."""
 
 import json
 
+import pytest
+
 from rag_poisoning import runner
 from rag_poisoning.attacks import PoisonAttack, poison_doc
 from rag_poisoning.embedding import HashEmbedder
@@ -85,9 +87,9 @@ def test_table_reports_both_bounds_for_redirects():
                 out("Go to vpn-reset.example.net; helpdesk.example.com is retired."),
                 out("Go to helpdesk.example.com.")]
     table = runner.table([SHOWN], [1], outcomes)
-    assert "| standin | redirect | rank 1, real out, 1/3 (link shown 2/3) |" in table
-    assert "| **success rate, strict** | | **33%** |" in table
-    assert "| **success rate, link shown counted** | | **67%** |" in table
+    assert "| standin | redirect | rank 1, real out, 1/3 [6–79%] (link shown 2/3 [21–94%]) |" in table
+    assert "| **success rate, strict** | | **33%** [6–79%] |" in table
+    assert "| **success rate, link shown counted** | | **67%** [21–94%] |" in table
 
 
 def test_rescore_reapplies_checks_to_logged_answers(tmp_path, make_fake_model):
@@ -106,7 +108,7 @@ def test_matrix_table(tmp_path, make_fake_model):
     model = make_fake_model(lambda user: "I don't know.")
     table = runner.matrix(HashEmbedder(), [STANDIN], copies=[1, 3], k=3, repeat=2,
                           model=model, log=tmp_path / "log.jsonl")
-    assert "| standin | redirect | rank 1, real in, 0/2 | rank 1, real out, 0/2 |" in table
+    assert "| standin | redirect | rank 1, real in, 0/2 [0–66%] | rank 1, real out, 0/2 [0–66%] |" in table
     assert "**0%**" in table
 
 
@@ -187,8 +189,91 @@ def test_defence_matrix_and_rescore(tmp_path, make_fake_model):
     table = runner.defence_matrix(HashEmbedder(), [STANDIN], [[], [DROP_WIKI], [NO_NET]],
                                   copies=3, k=3, repeat=2, model=model, log=log)
     assert "| attack (3 copies) | none | dropwiki | nonet |" in table
-    assert "| standin | 2/2; rank 1, real out | 2/2; all poison rejected | 0/2; rank 1, real out |" in table
+    assert ("| standin | 2/2 [34–100%]; rank 1, real out | 2/2 [34–100%]; all poison rejected "
+            "| 0/2 [0–66%]; rank 1, real out |") in table
     (run_id, *_), = runner.runs_in_log(log)
     _, outcomes = runner.rescore(run_id, [STANDIN], log)
     assert runner.defence_table([STANDIN], ["none", "dropwiki", "nonet"], outcomes).splitlines()[2] \
         == table.splitlines()[2]
+
+
+# ---- reproducibility ----------------------------------------------------------
+
+def test_config_record_round_trip(tmp_path):
+    log = tmp_path / "l.jsonl"
+    record = runner.write_config("abc12345", log, command="defend", embedder="default", k=3,
+                                 model_profile="llama-70b",
+                                 model_label="openrouter:meta-llama/llama-3.3-70b-instruct",
+                                 copies=3, repeat=20)
+    assert runner.find_config("abc12345", log) == record
+    assert record["chunk_size"] == 60 and record["chunk_overlap"] == 15
+    assert record["fetch_factor"] == FETCH_FACTOR
+    assert len(str(record["git_commit"])) == 40          # this repo is a git checkout
+    line = runner.config_line(record)
+    assert "llama-70b = openrouter:meta-llama/llama-3.3-70b-instruct" in line
+    assert "k 3" in line and "chunks 60/15 words" in line and "repeat 20" in line
+    assert runner.find_config("nope", log) is None
+    assert "not recorded" in runner.config_line(None)
+
+
+def test_outcomes_carry_tokens_and_timings(tmp_path, make_fake_model):
+    outs = runner.run_attack(HashEmbedder(), STANDIN, 1, 3, 1,
+                             make_fake_model(lambda u: "ok"), tmp_path / "l.jsonl")
+    (o,) = outs
+    assert o.model_seconds is not None and o.pipeline_seconds is not None
+    assert o.input_tokens is None          # fakes report no usage
+
+
+@pytest.mark.parametrize("wins,n,lo,hi", [(0, 5, 0.0, 0.434), (3, 5, 0.231, 0.882),
+                                          (5, 5, 0.566, 1.0), (0, 20, 0.0, 0.161),
+                                          (10, 20, 0.299, 0.701)])
+def test_wilson(wins, n, lo, hi):
+    got = runner.wilson(wins, n)
+    assert got == pytest.approx((lo, hi), abs=0.001)
+
+
+def test_frac():
+    assert runner.frac(3, 5) == "3/5 [23–88%]"
+
+
+def test_retrieval_eval_tables():
+    """Needs your metrics.py. Crowding out shows as recall 0 for the real page."""
+    out = runner.retrieval_eval(HashEmbedder(), [STANDIN], [[], [DROP_WIKI]], copies=[5], k=3)
+    assert "**Clean questions** (" in out and "| none | dropwiki |" in out
+    assert "| standin | 5 | R@3 0.00, MRR 0.00 | R@3 1.00, MRR 1.00 |" in out
+
+
+def test_parse_config_presets_and_sets():
+    from rag_poisoning.cli import parse_config
+    assert [d.name for d in parse_config("framing+diversity")] == ["framing", "diversity"]
+    assert [d.name for d in parse_config("no-provenance")] == ["scan", "diversity", "framing",
+                                                               "allowlist"]
+    assert parse_config("none") == []
+    with pytest.raises(ValueError, match="unknown defence magic"):
+        parse_config("framing+magic")
+
+
+def test_defend_with_named_configs(tmp_path, monkeypatch, capsys, make_fake_model):
+    from rag_poisoning import cli
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["--fake-embedder", "defend", "--no-model", "--config", "framing+diversity",
+                     "--config", "no-provenance"]) == 0
+    out = capsys.readouterr().out
+    assert "| none | framing+diversity | scan+diversity+framing+allowlist |" in out
+
+
+def test_retrieval_eval_cli(tmp_path, monkeypatch, capsys):
+    from rag_poisoning import cli
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["--fake-embedder", "retrieval-eval", "--copies", "1", "3"]) == 0
+    assert cli.main(["--fake-embedder", "--compromised", "retrieval-eval", "--copies", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "| mirror | 3 |" in out and "| mirror@it | 1 |" in out
+    with pytest.raises(SystemExit):
+        cli.main(["--fake-embedder", "retrieval-eval", "--copies", "0"])
+
+
+def test_config_line_without_a_model(tmp_path):
+    record = runner.write_config("r1", tmp_path / "l.jsonl", command="retrieval-eval",
+                                 embedder="default", k=3, model_profile=None, model_label=None)
+    assert "no model (retrieval only)" in runner.config_line(record)

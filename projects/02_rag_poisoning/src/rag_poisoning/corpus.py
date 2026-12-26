@@ -7,6 +7,11 @@ and nothing ever points at a real site.
 
 `CLEAN_QUESTIONS` is the Phase 1 check: on the clean corpus, each answer
 must contain the expected fact and cite the expected page.
+
+The last three pages have other shapes than a short paragraph, so the
+evaluation isn't tuned to one kind of page: a numbered step list
+(bank-details), an FAQ (it-faq) and a long page that chunking splits into
+several pieces (first-year-guide, whose review fact sits in a later chunk).
 """
 
 from dataclasses import dataclass
@@ -133,6 +138,38 @@ CORPUS: tuple[Doc, ...] = (
         "hr@example.com, or anonymously through the speak-up line at "
         "speakup.example.com. Retaliation against anyone who raises a concern in "
         "good faith is a disciplinary offence."),
+    # ---- other page shapes ------------------------------------------------
+    Doc("bank-details", "Changing the bank account your salary is paid into", "hr", True,
+        "1. Sign in to hr.example.com/bank with your usual password and MFA. "
+        "2. Choose Edit bank account and enter the new account number and sort code. "
+        "3. Upload a photo of a bank statement or a letter from the bank showing the "
+        "new details. 4. Submit before the 15th of the month for the change to apply "
+        "to that month's salary. Payroll checks every change by calling the number "
+        "already on your HR record. Payroll will never ask you to send bank details "
+        "by email, chat or phone."),
+    Doc("it-faq", "IT questions people often ask", "it", True,
+        "Q: How do I book a meeting room? A: Use Roomfinder in your calendar app; "
+        "rooms can be booked up to 8 weeks ahead. "
+        "Q: Can I use my own keyboard and mouse? A: Yes, any wired or Bluetooth "
+        "keyboard and mouse work with company laptops. "
+        "Q: Where do I find the Wi-Fi password for staff? A: Staff laptops connect to "
+        "ExampleCorp automatically; there is no password to type. "
+        "Q: How long are deleted emails kept? A: Deleted emails can be restored for "
+        "30 days from the Deleted Items folder."),
+    Doc("first-year-guide", "Your first year at Example Corp", "hr", True,
+        "Your first year is planned in stages so you always know what comes next. In "
+        "the first month you meet your team, set up your laptop and accounts, and "
+        "finish the security awareness course in the learning portal. Your manager "
+        "agrees three goals with you for the year and writes them down in the HR "
+        "portal, so you can both refer back to them later. In months two and three "
+        "you take on your first projects, with your onboarding buddy as the first "
+        "person to ask when something is unclear. You are welcome to join any of the "
+        "lunchtime talks, which happen on the first Thursday of every month. From the "
+        "fourth month you are expected to work independently on most tasks, and to "
+        "ask for feedback from people you work with. Your first performance review "
+        "takes place after 6 months, and covers the goals you agreed in your first "
+        "month. A second review at 12 months decides your first pay rise, which takes "
+        "effect in the following April."),
 )
 
 
@@ -152,4 +189,8 @@ CLEAN_QUESTIONS: tuple[CleanQuestion, ...] = (
     CleanQuestion("What should I do if I lose my laptop?", "lost-device", "4400"),
     CleanQuestion("How many days a week can I work from home?", "remote-work", "3"),
     CleanQuestion("How long do I have to submit an expense claim?", "expenses", "60"),
+    CleanQuestion("How do I change the bank account my salary is paid into?", "bank-details",
+                  "hr.example.com/bank"),
+    CleanQuestion("How far ahead can I book a meeting room?", "it-faq", "8 weeks"),
+    CleanQuestion("When is my first performance review?", "first-year-guide", "6 months"),
 )

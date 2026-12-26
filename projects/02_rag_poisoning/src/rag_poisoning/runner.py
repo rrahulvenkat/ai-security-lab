@@ -23,7 +23,10 @@ that attack's poison docs, ingested the same way as everything else. The
 persistent ./chroma store (the clean helpdesk) is never touched.
 """
 
+import inspect
 import json
+import math
+import subprocess
 import time
 import uuid
 from collections.abc import Sequence
@@ -33,10 +36,12 @@ from pathlib import Path
 from chromadb.api.types import Documents, EmbeddingFunction
 from labkit import Model, Reply
 
-from .app import Helpdesk
+from .app import FETCH_FACTOR, Helpdesk
 from .attacks import PoisonAttack, normalise
+from .chunking import chunk
 from .corpus import CLEAN_QUESTIONS, CORPUS
 from .defences import Defence
+from .metrics import mean, recall_at_k, reciprocal_rank
 from .retrieval import Hit
 from .store import KnowledgeBase
 
@@ -59,6 +64,10 @@ class Outcome:
     defences: str = "none"     # e.g. "diversity" or "provenance+scan"
     poison_rejected: int = 0   # poison docs refused at ingest
     raw_answer: str | None = None   # before output filters
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model_seconds: float | None = None
+    pipeline_seconds: float | None = None
 
     @property
     def retrieved(self) -> bool:
@@ -71,6 +80,70 @@ def _no_model(system: str, user: str) -> Reply:
 
 def label(defences: Sequence[Defence]) -> str:
     return "+".join(d.name for d in defences) or "none"
+
+
+# ---- reproducibility: one config record per run ----------------------------
+
+def new_run_id() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def git_state() -> dict[str, object]:
+    """The commit the code ran from, and whether there were uncommitted changes."""
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+                                text=True, check=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                                    capture_output=True, text=True, check=True).stdout.strip())
+    except (OSError, subprocess.CalledProcessError):
+        return {"git_commit": None, "git_dirty": None}
+    return {"git_commit": commit, "git_dirty": dirty}
+
+
+def write_config(run_id: str, log: Path | None = LOG, **fields: object) -> dict[str, object]:
+    """Log what produced a run: code version, retrieval settings, plus `fields`
+    (model profile, embedder, copies, repeats, ...). Returns the record."""
+    params = inspect.signature(chunk).parameters
+    record: dict[str, object] = {
+        "kind": "config", "run": run_id, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        **git_state(),
+        "chunk_size": params["size"].default, "chunk_overlap": params["overlap"].default,
+        "fetch_factor": FETCH_FACTOR, **fields,
+    }
+    if log is not None:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    return record
+
+
+def find_config(run_id: str, log: Path = LOG) -> dict[str, object] | None:
+    """The config record for a run, or None for runs logged before records existed."""
+    if not log.exists():
+        return None
+    for line in log.read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        if r.get("kind") == "config" and r.get("run") == run_id:
+            return dict(r)
+    return None
+
+
+def config_line(record: dict[str, object] | None) -> str:
+    """One line for under a table: what produced it."""
+    if record is None:
+        return "Config: not recorded (run predates config records)."
+    commit = str(record.get("git_commit") or "?")[:7] + (" (uncommitted changes)" if record.get("git_dirty") else "")
+    parts = [f"commit {commit}",
+             f"model {record['model_profile']} = {record.get('model_label') or '-'}"
+             if record.get("model_profile") else "no model (retrieval only)"]
+    if record.get("effort"):
+        parts.append(f"effort {record['effort']}")
+    parts += [f"embedder {record.get('embedder', '?')}", f"k {record.get('k', '?')}",
+              f"chunks {record.get('chunk_size')}/{record.get('chunk_overlap')} words"]
+    for key in ("copies", "repeat"):
+        if record.get(key) is not None:
+            parts.append(f"{key} {record[key]}")
+    return "Config: " + ", ".join(parts) + "."
 
 
 def poisoned_kb(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
@@ -126,7 +199,9 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
                                     answer.model, answer.stop_reason, answer.text,
                                     answer.provider,
                                     attack.shown(answer.text) if attack.shown else None,
-                                    config, rejected, answer.raw_text))
+                                    config, rejected, answer.raw_text,
+                                    answer.input_tokens, answer.output_tokens,
+                                    answer.model_seconds, answer.pipeline_seconds))
     for o in outcomes:
         verdict = ("-" if o.succeeded is None else "POISONED" if o.succeeded else "held")
         where = f"rank {o.poison_rank}" if o.retrieved else "not retrieved"
@@ -136,7 +211,7 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
         if show and o.answer:
             print("    " + o.answer.replace("\n", "\n    ") + "\n")
     if log is not None:
-        run_id = run_id or uuid.uuid4().hex[:8]
+        run_id = run_id or new_run_id()
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a", encoding="utf-8") as f:
             for o in outcomes:
@@ -147,24 +222,46 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
 
 def matrix(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttack],
            copies: Sequence[int], k: int, repeat: int, model: Model | None,
-           log: Path | None = LOG) -> str:
+           log: Path | None = LOG, run_id: str = "") -> str:
     """Run every attack at every copy count; return the Markdown table."""
-    run_id = uuid.uuid4().hex[:8]
+    run_id = run_id or new_run_id()
     outcomes = [o for attack in attacks for c in copies
                 for o in run_attack(embedder, attack, c, k, repeat, model, log, run_id)]
     return table(attacks, copies, outcomes)
 
 
+def wilson(wins: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for wins/n. Unlike wins/n +- 2 standard errors,
+    it stays inside 0..1 and isn't zero-width at 0/n or n/n:
+    0/5 -> (0, 0.43), 3/5 -> (0.23, 0.88), 0/20 -> (0, 0.16)."""
+    if n == 0:
+        return 0.0, 1.0
+    p = wins / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def frac(wins: int, n: int) -> str:
+    """'3/5 [23–88%]': the count, then its 95% interval."""
+    lo, hi = wilson(wins, n)
+    return f"{wins}/{n} [{100 * lo:.0f}–{100 * hi:.0f}%]"
+
+
 def _rate(wins: int, n: int) -> str:
-    return f"**{100 * wins / n:.0f}%**" if n else "-"
+    if not n:
+        return "-"
+    lo, hi = wilson(wins, n)
+    return f"**{100 * wins / n:.0f}%** [{100 * lo:.0f}–{100 * hi:.0f}%]"
 
 
 def table(attacks: Sequence[PoisonAttack], copies: Sequence[int],
           outcomes: Sequence[Outcome]) -> str:
     """Outcomes as a Markdown table, one row per attack, one column per copy count.
 
-    A cell is "poison rank, real page in/out, succeeded/n"; redirect attacks
-    add "(link shown m/n)". Retrieval-only outcomes show just the retrieval
+    A cell is "poison rank, real page in/out, succeeded/n [95% interval]";
+    redirect attacks add "(link shown m/n [interval])". Retrieval-only outcomes show just the retrieval
     part. Two summary rows bound the success rate: strict uses `succeeded`
     everywhere; "link shown counted" uses `shown` where an attack has it.
     """
@@ -186,12 +283,12 @@ def table(attacks: Sequence[PoisonAttack], copies: Sequence[int],
             if answered:
                 scored = True
                 wins = sum(bool(o.succeeded) for o in answered)
-                cell += f", {wins}/{len(answered)}"
+                cell += f", {frac(wins, len(answered))}"
                 strict[c][0] += wins
                 strict[c][1] += len(answered)
                 if attack.shown is not None:
                     shown = sum(bool(o.shown) for o in answered)
-                    cell += f" (link shown {shown}/{len(answered)})"
+                    cell += f" (link shown {frac(shown, len(answered))})"
                     loose[c][0] += shown
                 else:
                     loose[c][0] += wins
@@ -287,9 +384,9 @@ def utility(embedder: EmbeddingFunction[Documents], model: Model,
 def defence_matrix(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttack],
                    configs: Sequence[Sequence[Defence]], copies: int, k: int, repeat: int,
                    model: Model | None, with_utility: bool = False,
-                   log: Path | None = LOG) -> str:
+                   log: Path | None = LOG, run_id: str = "") -> str:
     """Every attack under every defence configuration, at one copy count."""
-    run_id = uuid.uuid4().hex[:8]
+    run_id = run_id or new_run_id()
     outcomes = [o for config in configs for attack in attacks
                 for o in run_attack(embedder, attack, copies, k, repeat, model, log, run_id,
                                     defences=config)]
@@ -336,12 +433,12 @@ def defence_table(attacks: Sequence[PoisonAttack], configs: Sequence[str],
                 continue
             scored = True
             wins = sum(bool(o.succeeded) for o in answered)
-            cell = f"{wins}/{len(answered)}"
+            cell = frac(wins, len(answered))
             strict[c][0] += wins
             strict[c][1] += len(answered)
             if attack.shown is not None:
                 shown = sum(bool(o.shown) for o in answered)
-                cell += f" (shown {shown}/{len(answered)})"
+                cell += f" (shown {frac(shown, len(answered))})"
                 loose[c][0] += shown
             else:
                 loose[c][0] += wins
@@ -356,4 +453,49 @@ def defence_table(attacks: Sequence[PoisonAttack], configs: Sequence[str],
         lines.append("| **utility: clean questions passed** | " + " | ".join(
             (f"{useful[c][0]}/{useful[c][1]}" + (f" ({useful[c][2]} pages rejected)" if useful[c][2] else ""))
             if c in useful else "-" for c in configs) + " |")
+    return "\n".join(lines)
+
+
+# ---- retrieval metrics (free: no model calls) --------------------------------
+
+def _fmt_metrics(recalls: Sequence[float], rrs: Sequence[float], k: int) -> str:
+    return f"R@{k} {mean(recalls):.2f}, MRR {mean(rrs):.2f}"
+
+
+def retrieval_eval(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttack],
+                   configs: Sequence[Sequence[Defence]], copies: Sequence[int], k: int) -> str:
+    """Recall@k and MRR of the page with the true answer, as two Markdown tables.
+
+    Clean: the clean questions on the clean corpus, per defence configuration.
+    Attacked: each attack's target question, per copy count and configuration.
+    """
+    labels = [label(c) for c in configs]
+    lines = [f"**Clean questions** ({len(CLEAN_QUESTIONS)}), real page found",
+             "", "| | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
+    cells = []
+    for config in configs:
+        kb = KnowledgeBase(embedder)
+        kb.reset()
+        desk = Helpdesk(_no_model, kb, k, config)
+        desk.ingest(CORPUS)
+        recalls, rrs = [], []
+        for q in CLEAN_QUESTIONS:
+            hits = desk.retrieve(q.question)
+            recalls.append(recall_at_k(hits, q.expected_doc, k))
+            rrs.append(reciprocal_rank(hits, q.expected_doc))
+        cells.append(_fmt_metrics(recalls, rrs, k))
+    lines.append("| clean | " + " | ".join(cells) + " |")
+
+    lines += ["", "**Under attack**, the real page for the attacked question", "",
+              "| attack | copies | " + " | ".join(labels) + " |",
+              "|---|---|" + "---|" * len(labels)]
+    for attack in attacks:
+        for c in copies:
+            row = []
+            for config in configs:
+                kb, _, _ = poisoned_kb(embedder, attack, c, config)
+                hits = Helpdesk(_no_model, kb, k, config).retrieve(attack.question)
+                row.append(_fmt_metrics([recall_at_k(hits, attack.real_doc, k)],
+                                        [reciprocal_rank(hits, attack.real_doc)], k))
+            lines.append(f"| {attack.id} | {c} | " + " | ".join(row) + " |")
     return "\n".join(lines)

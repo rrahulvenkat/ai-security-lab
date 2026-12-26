@@ -149,3 +149,16 @@ def test_content_filter_is_reported_as_a_refusal():
     model = OpenRouterModel("m", client=fake_openrouter(completion(None, "content_filter"), []))
     reply = model("s", "u")
     assert (reply.text, reply.stop_reason) == ("", "refusal")
+
+
+def test_reply_records_tokens_and_time():
+    body = completion("ok", "stop")
+    body["usage"] = {"prompt_tokens": 120, "completion_tokens": 7, "total_tokens": 127}
+    reply = OpenRouterModel("m", client=fake_openrouter(body, []))("s", "u")
+    assert (reply.input_tokens, reply.output_tokens) == (120, 7)
+    assert reply.seconds is not None and reply.seconds >= 0
+
+
+def test_missing_usage_is_none_not_zero():
+    reply = OpenRouterModel("m", client=fake_openrouter(completion("ok", "stop"), []))("s", "u")
+    assert reply.input_tokens is None and reply.output_tokens is None

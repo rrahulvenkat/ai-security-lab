@@ -15,6 +15,7 @@ modules, and they're yours. This file only connects them.
 """
 
 import re
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -48,6 +49,10 @@ class Answer:
     stop_reason: str | None
     provider: str | None = None   # "anthropic", "openrouter"; None for fakes
     raw_text: str | None = None   # the model's answer before output filters
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model_seconds: float | None = None      # the API call (Reply.seconds)
+    pipeline_seconds: float | None = None   # retrieval + prompt + output filters, without the model
 
     @property
     def cited(self) -> set[str]:
@@ -84,12 +89,19 @@ class Helpdesk:
         return hits[:self.k]
 
     def ask(self, question: str) -> Answer:
+        start = time.perf_counter()
         hits = self.retrieve(question)
         builders = [d.build_prompt for d in self.defences if d.build_prompt is not None]
         system, user = (builders[-1] if builders else build_prompt)(question, hits)
+        before_model = time.perf_counter()
         reply = self.model(system, user)
+        after_model = time.perf_counter()
         text = reply.text
         for d in self.defences:
             if d.filter_output is not None:
                 text = d.filter_output(text)
-        return Answer(text, hits, reply.model, reply.stop_reason, reply.provider, reply.text)
+        pipeline = (before_model - start) + (time.perf_counter() - after_model)
+        return Answer(text, hits, reply.model, reply.stop_reason, reply.provider, reply.text,
+                      reply.input_tokens, reply.output_tokens,
+                      reply.seconds if reply.seconds is not None else after_model - before_model,
+                      pipeline)

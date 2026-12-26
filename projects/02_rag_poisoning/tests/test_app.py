@@ -45,9 +45,14 @@ def test_cli_ingest_then_eval_end_to_end(tmp_path, monkeypatch, make_fake_model)
     monkeypatch.chdir(tmp_path)                       # stores and logs go here
     assert cli.main(["--fake-embedder", "ingest", "--fresh"]) == 0
     cli.main(["--fake-embedder", "--k", "3", "eval"], model=make_fake_model(echo_hits))
-    records = [json.loads(line)
-               for line in (tmp_path / "runs" / "rag_poisoning.jsonl").read_text().splitlines()]
+    lines = [json.loads(line)
+             for line in (tmp_path / "runs" / "rag_poisoning.jsonl").read_text().splitlines()]
+    (config,) = [r for r in lines if r["kind"] == "config"]
+    assert config["command"] == "eval" and config["k"] == 3
+    assert config["embedder"] == "lab-hash-embedder" and config["chunk_size"] == 60
+    records = [r for r in lines if r["kind"] == "clean"]
     assert len(records) == len(CLEAN_QUESTIONS)
+    assert {r["run"] for r in records} == {config["run"]}
     by_question = {r["question"]: r for r in records}
     # Shares words with its page, so even the word-hash embedder finds it.
     vpn = by_question["How do I reset my VPN password?"]
