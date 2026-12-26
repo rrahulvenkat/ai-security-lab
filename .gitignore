@@ -23,6 +23,8 @@ dist/
 *.gguf
 *.safetensors
 runs/
+chroma/
+chroma-fake/
 
 # Claude Code: personal settings stay local
 .claude/settings.local.json

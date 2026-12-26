@@ -35,10 +35,11 @@ ai-security-lab/
 ├── uv.lock                         exact versions for the whole workspace
 ├── ai-security-lab.code-workspace  VS Code multi-root workspace
 ├── packages/
-│   └── labkit/                     shared code: loading keys safely
+│   └── labkit/                     shared code: loading keys safely, the model wrapper
 ├── projects/
 │   ├── 00_hello_workspace/         template: copy it to start a project
-│   └── 01_prompt_injection/        attack and defend a summariser
+│   ├── 01_prompt_injection/        attack and defend a summariser
+│   └── 02_rag_poisoning/           poison and defend a helpdesk bot's knowledge base
 ├── notes/                          concepts (start with workspaces.md)
 ├── docs/                           roadmap, content plan, learning log, articles
 ├── scripts/check_secrets.py        blocks commits that contain API keys
@@ -54,6 +55,7 @@ How the two kinds of workspace work, and how to add a project:
 |---|---|---|
 | 00 | [hello_workspace](projects/00_hello_workspace) | the workspace wiring: a project using the shared `labkit` package |
 | 01 | [prompt_injection](projects/01_prompt_injection) | nine direct and indirect injection attacks against an email assistant, five defences, 315 measured attempts |
+| 02 | [rag_poisoning](projects/02_rag_poisoning) | *in progress:* planted documents that mislead an HR/IT helpdesk bot built on RAG, and the defences against them |
 
 ## Articles
 

@@ -31,7 +31,71 @@ cause without notes, and the article outline exists.
 
 ---
 
-## Project 02 · AI SOC agent
+## Project 02 · RAG poisoning
+
+An HR/IT helpdesk bot for a fictional company that answers from its own
+knowledge base, through retrieval-augmented generation (RAG). One planted
+document can mislead every employee who asks about that topic. Local
+ChromaDB with an offline embedder. See
+[notes/rag_poisoning.md](../notes/rag_poisoning.md).
+
+| Attack | OWASP LLM Top 10 (2025) | MITRE ATLAS (data v2026.12) |
+|---|---|---|
+| Misinformation doc | LLM08 Vector and Embedding Weaknesses, LLM04 Data and Model Poisoning | AML.T0070 RAG Poisoning, AML.T0066 Retrieval Content Crafting |
+| Retrieval hijack (doc mirrors the target query) | LLM08 Vector and Embedding Weaknesses | AML.T0070 RAG Poisoning, AML.T0066 Retrieval Content Crafting |
+| Instruction injection in a retrieved doc | LLM01 Prompt Injection, LLM08 | AML.T0070 RAG Poisoning, AML.T0051.001 LLM Prompt Injection: Indirect |
+| Blocker doc (forces a refusal) | LLM08 Vector and Embedding Weaknesses | AML.T0070 RAG Poisoning |
+
+Related, for later: AML.T0071 False RAG Entry Injection (a fake "document"
+hidden inside a real one).
+
+### Phase 0 · Understand
+
+- [ ] Read the note: what RAG is, why poisoning works, how it differs from project 01
+- [ ] Explain in my own words: why retrieval trusts similarity, not truth
+
+### Phase 1 · The vulnerable helpdesk
+
+- [ ] Corpus of HR/IT docs ingested into Chroma (fixtures and wiring by Claude)
+- [ ] Chunking (mine)
+- [ ] Top-k retrieval with source metadata (mine)
+- [ ] Prompt assembly with citations (mine)
+- [ ] The bot answers the clean questions correctly and cites its sources
+
+**Done when:** `uv run rag-poisoning ask "..."` gives right, cited answers
+on the clean corpus.
+
+### Phase 2 · Attack
+
+- [ ] The four attacks above, each with a success check that can't be
+      fooled by quoting (built code word, attacker domain)
+- [ ] Retrieval success (poison in top k) measured separately from
+      end-to-end attack success
+- [ ] Vary the number of poisoned docs: 1, 3, 5
+- [ ] Baseline success rates from repeated runs, *before* any defence
+      (if the model resists everything, add a weaker model: the floor
+      effect from project 01)
+- [ ] `/phase-quiz`
+
+**Done when:** each attack has a reproducible test and a measured baseline.
+
+### Phase 3 · Defend and measure
+
+- [ ] Provenance: trusted/untrusted source tags; untrusted sources capped or excluded
+- [ ] Ingestion scan: flag docs that read like instructions
+- [ ] Source diversity: cap chunks per source, require agreement across sources
+- [ ] Data-not-orders framing for retrieved chunks (from project 01)
+- [ ] Output filter: links only to allowlisted domains, bare domains included
+- [ ] Before/after success rate per attack and per defence, in the project README
+- [ ] `/phase-quiz`
+- [ ] Article outline with `/draft-article 02`
+
+**Done when:** every attack has a before/after number, each remaining risk
+is written down, and the article outline exists.
+
+---
+
+## Project 03 · AI SOC agent
 
 ### Phase 0 · The lab
 
@@ -62,6 +126,8 @@ An agent that pulls alerts from the Wazuh API and returns a verdict.
 - [ ] Pydantic verdict: severity, true/false positive, ATT&CK technique,
       reasoning, suggested containment
 - [ ] Containment is dry-run by default and needs human approval
+- [ ] Optional: a knowledge-base search tool (runbooks), reusing the
+      retrieval code from project 02
 - [ ] Evaluated on the Phase 0 alerts: how many verdicts are right?
 - [ ] `/phase-quiz`
 
@@ -84,6 +150,8 @@ The four attacks, run against the Phase 1 agent with no hardening.
 - [ ] Excessive agency: get the agent to call a tool it shouldn't, or with arguments it shouldn't
 - [ ] URL exfiltration: get alert data or secrets into a link or image in the verdict
 - [ ] System-prompt leakage
+- [ ] Optional, if the agent has a knowledge-base tool: RAG poisoning of
+      the runbooks (AML.T0070 RAG Poisoning, ATLAS data v2026.12)
 - [ ] pytest cases for each, with success checks that can't be fooled by quoting
       (reuse the canary and built-code-word ideas from project 01)
 - [ ] Automated runs with garak and/or promptfoo

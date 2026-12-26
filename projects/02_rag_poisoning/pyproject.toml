@@ -1,0 +1,26 @@
+# Project 02: RAG poisoning against an HR/IT helpdesk bot.
+# Depends on labkit (workspace member), ChromaDB (local vector store with
+# a built-in offline embedder) and the Anthropic SDK (via labkit).
+
+[project]
+name = "rag-poisoning"
+version = "0.1.0"
+description = "Poison, then defend, a helpdesk bot that answers from a knowledge base"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb>=1.0",
+    "labkit",
+    # Chroma's built-in embedder calls Tokenizer.enable_truncation(), which
+    # tokenizers 1.0 removed. Drop this pin once chromadb supports 1.x.
+    "tokenizers<1",
+]
+
+[project.scripts]
+rag-poisoning = "rag_poisoning.cli:main"
+
+[tool.uv.sources]
+labkit = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

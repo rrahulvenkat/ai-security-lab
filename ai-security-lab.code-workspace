@@ -7,7 +7,8 @@
         { "name": "lab (root)", "path": "." },
         { "name": "labkit", "path": "packages/labkit" },
         { "name": "00 hello workspace", "path": "projects/00_hello_workspace" },
-        { "name": "01 prompt injection", "path": "projects/01_prompt_injection" }
+        { "name": "01 prompt injection", "path": "projects/01_prompt_injection" },
+        { "name": "02 rag poisoning", "path": "projects/02_rag_poisoning" }
     ],
     "settings": {
         // The ONE shared environment that `uv sync` creates at the root.

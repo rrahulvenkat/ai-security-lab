@@ -40,18 +40,19 @@ outline with questions. I write the article in my own voice.
 |---|---|---|---|
 | 1 | Intro: why I'm attacking my own AI agent | — | [ ] |
 | 2 | Prompt injection, explained with a vulnerable summariser | Project 01 | [ ] |
-| 3 | Building a Wazuh lab with Docker | Phase 0 | [ ] |
-| 4 | SSH brute force: simulate, detect, explain | Phase 0 | [ ] |
-| 5 | From alerts to AI verdicts | Phase 1 | [ ] |
-| 6 | Anomaly scores with Isolation Forest | Phase 1 | [ ] |
-| 7 | Prompt injection through log fields | Phase 2 | [ ] |
-| 8 | Excessive agency: when the agent does too much | Phase 2 | [ ] |
-| 9 | Data exfiltration through URLs | Phase 2 | [ ] |
-| 10 | System-prompt leakage | Phase 2 | [ ] |
-| 11 | Automated red teaming with garak and promptfoo | Phase 2 | [ ] |
-| 12 | Hardening, with numbers | Phase 3 | [ ] |
-| 13 | Shipping like a Forward Deployed Engineer | Phase 4 | [ ] |
-| 14 | Wrap-up: what the metrics say | all | [ ] |
+| 3 | RAG poisoning: one document that misleads every employee | Project 02 | [ ] |
+| 4 | Building a Wazuh lab with Docker | Project 03 Phase 0 | [ ] |
+| 5 | SSH brute force: simulate, detect, explain | Project 03 Phase 0 | [ ] |
+| 6 | From alerts to AI verdicts | Project 03 Phase 1 | [ ] |
+| 7 | Anomaly scores with Isolation Forest | Project 03 Phase 1 | [ ] |
+| 8 | Prompt injection through log fields | Project 03 Phase 2 | [ ] |
+| 9 | Excessive agency: when the agent does too much | Project 03 Phase 2 | [ ] |
+| 10 | Data exfiltration through URLs | Project 03 Phase 2 | [ ] |
+| 11 | System-prompt leakage | Project 03 Phase 2 | [ ] |
+| 12 | Automated red teaming with garak and promptfoo | Project 03 Phase 2 | [ ] |
+| 13 | Hardening, with numbers | Project 03 Phase 3 | [ ] |
+| 14 | Shipping like a Forward Deployed Engineer | Project 03 Phase 4 | [ ] |
+| 15 | Wrap-up: what the metrics say | all | [ ] |
 
 Article 2 can stand alone, or be folded into the intro. Decide when the
 outline exists.

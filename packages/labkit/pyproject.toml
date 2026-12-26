@@ -1,12 +1,13 @@
-# labkit: code shared by every project (loading API keys safely, so far).
-# It's a library member: projects depend on it, it depends on nothing.
+# labkit: code shared by every project: loading API keys safely, and the
+# one wrapper that talks to a model. It's a library member: projects
+# depend on it; it depends only on the Anthropic SDK.
 
 [project]
 name = "labkit"
 version = "0.1.0"
 description = "Shared helpers for the AI security lab"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["anthropic>=2.17.0"]
 
 [build-system]
 requires = ["hatchling"]
