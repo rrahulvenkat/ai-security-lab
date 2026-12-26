@@ -3,17 +3,24 @@
     ingest [--fresh]            chunk the corpus into the local store (chroma/)
     ask "QUESTION" [--sources]  answer one question; --sources shows the hits
     eval [--repeat N]           Phase 1 check: the clean questions, each N times
+    attack [--attack ID] [--copies N] [--repeat N] [--show] [--no-model]
+                                Phase 2: plant poison, ask the target question
+    matrix [--copies 1 3 5] [--repeat N] [--no-model]
+                                Phase 2: every attack at every copy count,
+                                as a Markdown table for the README
 
 Common options:
     --k N            chunks retrieved per question (default 3)
     --fake-embedder  use the offline word-hash embedder instead of MiniLM
                      (it has its own store, chroma-fake/, since vectors from
                      different embedders can't be mixed)
+    --model ID       answer with another Claude model (default claude-opus-5-5),
+                     e.g. to get a measurable baseline if Opus resists everything
+    --no-model       (attack, matrix) measure retrieval only: free, no API calls
 
-The store lives in ./chroma (ignored by git). `eval` appends every answer
-to runs/rag_poisoning.jsonl (ignored by git).
-
-Phase 2 adds the attack commands.
+The store lives in ./chroma (ignored by git). Attacks use a fresh
+in-memory store per run and never touch it. `eval`, `attack` and `matrix`
+append every answer to runs/rag_poisoning.jsonl (ignored by git).
 """
 
 import argparse
@@ -24,9 +31,12 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
-from labkit import ClaudeModel, Model, Reply, load_env
+from chromadb.api.types import Documents, EmbeddingFunction
+from labkit import MODEL_ID, ClaudeModel, Model, Reply, load_env
 
+from . import runner
 from .app import Helpdesk
+from .attacks import ATTACKS
 from .corpus import CLEAN_QUESTIONS, CORPUS
 from .embedding import HashEmbedder, default_embedder
 from .store import KnowledgeBase
@@ -34,10 +44,13 @@ from .store import KnowledgeBase
 LOG = Path("runs/rag_poisoning.jsonl")
 
 
+def embedder_for(fake_embedder: bool) -> EmbeddingFunction[Documents]:
+    return HashEmbedder() if fake_embedder else default_embedder()
+
+
 def open_kb(fake_embedder: bool) -> KnowledgeBase:
-    if fake_embedder:
-        return KnowledgeBase(HashEmbedder(), Path("chroma-fake"))
-    return KnowledgeBase(default_embedder(), Path("chroma"))
+    path = Path("chroma-fake" if fake_embedder else "chroma")
+    return KnowledgeBase(embedder_for(fake_embedder), path)
 
 
 def cmd_ingest(kb: KnowledgeBase, fresh: bool) -> int:
@@ -110,7 +123,40 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     p_ask.add_argument("--sources", action="store_true", help="show the retrieved chunks")
     p_eval = sub.add_parser("eval", help="Phase 1 check on the clean questions")
     p_eval.add_argument("--repeat", type=int, default=1)
+    p_attack = sub.add_parser("attack", help="plant poison and ask the target question")
+    p_attack.add_argument("--attack", action="append", default=[],
+                          choices=[a.id for a in ATTACKS], help="repeatable; default all")
+    p_attack.add_argument("--copies", type=int, default=1, help="poison docs planted")
+    p_attack.add_argument("--repeat", type=int, default=1)
+    p_attack.add_argument("--show", action="store_true", help="print each answer")
+    p_attack.add_argument("--no-model", action="store_true", help="retrieval only, free")
+    p_matrix = sub.add_parser("matrix", help="every attack at every copy count")
+    p_matrix.add_argument("--copies", type=int, nargs="+", default=[1, 3, 5])
+    p_matrix.add_argument("--repeat", type=int, default=5)
+    p_matrix.add_argument("--no-model", action="store_true", help="retrieval only, free")
+    parser.add_argument("--model", default=MODEL_ID, help="Claude model that answers")
     args = parser.parse_args(argv)
+
+    if getattr(args, "repeat", 1) < 1:
+        parser.error("--repeat must be at least 1")
+    copies = args.copies if args.command == "matrix" else [getattr(args, "copies", 1)]
+    if any(c < 1 for c in copies):
+        parser.error("--copies must be at least 1")
+
+    if args.command in ("attack", "matrix"):
+        if model is None and not args.no_model:
+            load_env()
+            model = ClaudeModel(model=args.model)
+        use = None if args.no_model else model
+        embedder = embedder_for(args.fake_embedder)
+        if args.command == "matrix":
+            print("\n" + runner.matrix(embedder, ATTACKS, args.copies, args.k, args.repeat, use))
+            return 0
+        chosen = [a for a in ATTACKS if not args.attack or a.id in args.attack]
+        for attack in chosen:
+            runner.run_attack(embedder, attack, args.copies, args.k, args.repeat, use,
+                              show=args.show)
+        return 0
 
     kb = open_kb(args.fake_embedder)
     if args.command == "ingest":
@@ -119,11 +165,9 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     if kb.count() == 0:
         print("The store is empty: run `uv run rag-poisoning ingest` first.")
         return 1
-    if args.command == "eval" and args.repeat < 1:
-        parser.error("--repeat must be at least 1")
     if model is None:
         load_env()
-        model = ClaudeModel()
+        model = ClaudeModel(model=args.model)
     desk = Helpdesk(model, kb, args.k)
     if args.command == "ask":
         return cmd_ask(desk, args.question, args.sources)

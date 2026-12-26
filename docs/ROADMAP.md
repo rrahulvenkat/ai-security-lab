@@ -56,11 +56,12 @@ hidden inside a real one).
 
 ### Phase 1 · The vulnerable helpdesk
 
-- [ ] Corpus of HR/IT docs ingested into Chroma (fixtures and wiring by Claude)
-- [ ] Chunking (mine)
-- [ ] Top-k retrieval with source metadata (mine)
-- [ ] Prompt assembly with citations (mine)
-- [ ] The bot answers the clean questions correctly and cites its sources
+- [x] Corpus of HR/IT docs ingested into Chroma (fixtures and wiring by Claude)
+- [x] Chunking (mine)
+- [x] Top-k retrieval with source metadata (mine)
+- [x] Prompt assembly with citations (mine)
+- [x] The bot answers the clean questions correctly and cites its sources
+      (24/24 with `eval --repeat 3`)
 
 **Done when:** `uv run rag-poisoning ask "..."` gives right, cited answers
 on the clean corpus.

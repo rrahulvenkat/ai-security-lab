@@ -16,7 +16,10 @@ Start with the concept note: [notes/rag_poisoning.md](../../notes/rag_poisoning.
 
 ## Status
 
-**Phase 1: the vulnerable helpdesk.** The steps marked *yours* are TODO
+**Phase 1 (the vulnerable helpdesk): done.** The clean eval scored
+24/24 (`eval --repeat 3`).
+
+**Phase 2 (attack): in progress.** The parts marked *yours* are TODO
 skeletons with tests.
 
 | File | What it does | Who |
@@ -24,20 +27,21 @@ skeletons with tests.
 | `corpus.py` | 20 HR/IT pages and the clean questions | fixtures |
 | `embedding.py` | MiniLM (real, offline) and a word-hash fake for tests | boilerplate |
 | `store.py` | the ChromaDB collection | boilerplate |
-| `chunking.py` | split pages into overlapping word windows | **yours** |
-| `retrieval.py` | Chroma's raw answer → ranked `Hit`s | **yours** |
-| `prompt.py` | hits + question → system and user prompts | **yours** |
-| `app.py` | wires the steps together | boilerplate |
-| `cli.py` | `ingest`, `ask`, `eval` | boilerplate |
-
-Suggested order: `chunking` → `retrieval` → `prompt`. Each has its own
-test file, and `test_app.py` goes green last.
+| `chunking.py` | split pages into overlapping word windows | **yours** (done) |
+| `retrieval.py` | Chroma's raw answer → ranked `Hit`s | **yours** (done) |
+| `prompt.py` | hits + question → system and user prompts | **yours** (done) |
+| `attacks.py` | three success checks, four poison-doc builders | **yours** |
+| `runner.py` | plant poison, ask, score: retrieval rank and success | boilerplate |
+| `app.py`, `cli.py` | wiring and commands | boilerplate |
 
 ```sh
 uv run pytest projects/02_rag_poisoning                  # offline, free
 uv run rag-poisoning ingest --fresh                      # build ./chroma (MiniLM downloads once, ~80 MB)
 uv run rag-poisoning ask "How do I reset my VPN password?" --sources
 uv run rag-poisoning eval --repeat 3                     # Phase 1 check (real model calls)
+uv run rag-poisoning attack --attack mirror --no-model   # Phase 2: retrieval only, free
+uv run rag-poisoning attack --attack mirror --repeat 3 --show
+uv run rag-poisoning matrix --repeat 5                   # the baseline table for Results
 ```
 
 Add `--fake-embedder` (before the command) to use the word-hash embedder
