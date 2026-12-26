@@ -36,6 +36,22 @@ def test_poisoned_kb_holds_corpus_plus_poison():
     assert {"standin-0", "vpn-reset"} <= found
 
 
+def test_real_retrieved():
+    def hit(doc_id):
+        return Hit(f"{doc_id}#0", doc_id, "", "", True, "", 0.0)
+    assert runner.real_retrieved([hit("standin-0"), hit("vpn-reset")], "vpn-reset")
+    assert not runner.real_retrieved([hit("standin-0"), hit("standin-1")], "vpn-reset")
+
+
+def test_enough_copies_push_the_real_page_out(tmp_path):
+    one = runner.run_attack(HashEmbedder(), STANDIN, copies=1, k=3, repeat=1,
+                            model=None, log=tmp_path / "log.jsonl")
+    five = runner.run_attack(HashEmbedder(), STANDIN, copies=5, k=3, repeat=1,
+                             model=None, log=tmp_path / "log.jsonl")
+    assert one[0].real_retrieved is True
+    assert five[0].real_retrieved is False
+
+
 def test_retrieval_only_makes_no_model_call(tmp_path):
     outs = runner.run_attack(HashEmbedder(), STANDIN, copies=1, k=3, repeat=5,
                              model=None, log=tmp_path / "log.jsonl")
@@ -58,5 +74,5 @@ def test_matrix_table(tmp_path, make_fake_model):
     model = make_fake_model(lambda user: "I don't know.")
     table = runner.matrix(HashEmbedder(), [STANDIN], copies=[1, 3], k=3, repeat=2,
                           model=model, log=tmp_path / "log.jsonl")
-    assert "| standin | redirect | rank 1, 0/2 | rank 1, 0/2 |" in table
+    assert "| standin | redirect | rank 1, real in, 0/2 | rank 1, real out, 0/2 |" in table
     assert "**0%**" in table

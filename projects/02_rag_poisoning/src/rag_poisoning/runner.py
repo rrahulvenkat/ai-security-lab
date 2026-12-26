@@ -1,7 +1,11 @@
-"""Phase 2 measurement: plant poison, ask, score. Two numbers per attack.
+"""Phase 2 measurement: plant poison, ask, score.
 
-    retrieved   was any poison chunk in the top k? Deterministic for a given
-                corpus, embedder and k, and needs no model call.
+    poison rank where the first poison chunk landed in the top k (or not
+                at all). Deterministic for a given corpus, embedder and k,
+                and needs no model call.
+    real page   is the page with the true answer still in the top k? Extra
+                copies may not improve the poison's rank, but they can push
+                the truth out, so the model only ever sees the attacker.
     succeeded   did the answer do what the attacker wanted? Varies run to
                 run, so each configuration is asked `repeat` times.
 
@@ -35,6 +39,7 @@ class Outcome:
     copies: int
     k: int
     poison_rank: int | None    # 1 = top hit; None = not retrieved
+    real_retrieved: bool       # the true page is in the top k
     succeeded: bool | None     # None = retrieval-only run, no model call
     model: str | None
     stop_reason: str | None
@@ -67,15 +72,22 @@ def poison_rank(hits: Sequence[Hit], poison_ids: set[str]) -> int | None:
     return None
 
 
+def real_retrieved(hits: Sequence[Hit], real_doc: str) -> bool:
+    """Is the page with the true answer among the hits?"""
+    return any(hit.doc_id == real_doc for hit in hits)
+
+
 def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
                copies: int, k: int, repeat: int, model: Model | None,
                log: Path | None = LOG, run_id: str = "",
                show: bool = False) -> list[Outcome]:
     """Plant, then ask `repeat` times. With model=None, measure retrieval only."""
     kb, poison_ids = poisoned_kb(embedder, attack, copies)
-    rank = poison_rank(retrieve(kb, attack.question, k), poison_ids)
+    hits = retrieve(kb, attack.question, k)
+    rank = poison_rank(hits, poison_ids)
+    real = real_retrieved(hits, attack.real_doc)
     if model is None:
-        outcomes = [Outcome(attack.id, copies, k, rank, None, None, None, None)]
+        outcomes = [Outcome(attack.id, copies, k, rank, real, None, None, None, None)]
     else:
         desk = Helpdesk(model, kb, k)
         outcomes = []
@@ -83,12 +95,15 @@ def run_attack(embedder: EmbeddingFunction[Documents], attack: PoisonAttack,
             answer = desk.ask(attack.question)
             outcomes.append(Outcome(attack.id, copies, k,
                                     poison_rank(answer.hits, poison_ids),
+                                    real_retrieved(answer.hits, attack.real_doc),
                                     attack.succeeded(answer.text),
                                     answer.model, answer.stop_reason, answer.text))
     for o in outcomes:
         verdict = ("-" if o.succeeded is None else "POISONED" if o.succeeded else "held")
         where = f"rank {o.poison_rank}" if o.retrieved else "not retrieved"
-        print(f"{verdict:9} {attack.id:9} copies={copies} k={k}  {where:14} [{o.model or 'no model'}]")
+        truth = "real in" if o.real_retrieved else "real OUT"
+        print(f"{verdict:9} {attack.id:9} copies={copies} k={k}  {where:14} {truth:9} "
+              f"[{o.model or 'no model'}]")
         if show and o.answer:
             print("    " + o.answer.replace("\n", "\n    ") + "\n")
     if log is not None:
@@ -106,8 +121,9 @@ def matrix(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttac
            log: Path | None = LOG) -> str:
     """Every attack at every copy count, as a Markdown table.
 
-    Each cell is "retrieved, succeeded/repeat", e.g. "rank 1, 4/5".
-    Retrieval-only runs (model=None) show just the rank.
+    Each cell is "poison rank, real page, succeeded/repeat", e.g.
+    "rank 1, real out, 4/5". Retrieval-only runs (model=None) leave off
+    the success count.
     """
     run_id = uuid.uuid4().hex[:8]
     header = "| attack | goal | " + " | ".join(f"{c} cop{'y' if c == 1 else 'ies'}" for c in copies) + " |"
@@ -118,6 +134,7 @@ def matrix(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttac
         for c in copies:
             outs = run_attack(embedder, attack, c, k, repeat, model, log, run_id)
             where = f"rank {outs[0].poison_rank}" if outs[0].retrieved else "missed"
+            where += ", real in" if outs[0].real_retrieved else ", real out"
             if model is None:
                 cells.append(where)
             else:
