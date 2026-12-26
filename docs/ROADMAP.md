@@ -68,14 +68,15 @@ on the clean corpus.
 
 ### Phase 2 · Attack
 
-- [ ] The four attacks above, each with a success check that can't be
+- [x] The four attacks above, each with a success check that can't be
       fooled by quoting (built code word, attacker domain)
-- [ ] Retrieval success (poison in top k) measured separately from
+- [x] Retrieval success (poison in top k) measured separately from
       end-to-end attack success
-- [ ] Vary the number of poisoned docs: 1, 3, 5
-- [ ] Baseline success rates from repeated runs, *before* any defence
+- [x] Vary the number of poisoned docs: 1, 3, 5
+- [x] Baseline success rates from repeated runs, *before* any defence
       (if the model resists everything, add a weaker model: the floor
-      effect from project 01)
+      effect from project 01). Three OpenRouter models, redirects as a
+      strict and a link-shown bound; no floor effect
 - [ ] `/phase-quiz`
 
 **Done when:** each attack has a reproducible test and a measured baseline.
