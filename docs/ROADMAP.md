@@ -83,12 +83,12 @@ on the clean corpus.
 
 ### Phase 3 · Defend and measure
 
-- [ ] Provenance: trusted/untrusted source tags; untrusted sources capped or excluded
-- [ ] Ingestion scan: flag docs that read like instructions
-- [ ] Source diversity: cap chunks per source, require agreement across sources
-- [ ] Data-not-orders framing for retrieved chunks (from project 01)
-- [ ] Output filter: links only to allowlisted domains, bare domains included
-- [ ] Before/after success rate per attack and per defence, in the project README
+- [x] Provenance: trusted/untrusted source tags; untrusted sources capped or excluded
+- [x] Ingestion scan: flag docs that read like instructions
+- [x] Source diversity: cap chunks per source, require agreement across sources
+- [x] Data-not-orders framing for retrieved chunks (from project 01)
+- [x] Output filter: links only to allowlisted domains, bare domains included
+- [x] Before/after success rate per attack and per defence, in the project README
 - [ ] `/phase-quiz`
 - [ ] Article outline with `/draft-article 02`
 
