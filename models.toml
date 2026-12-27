@@ -33,3 +33,16 @@ model = "meta-llama/llama-3.1-8b-instruct"   # small: a likely non-zero baseline
 [models.mistral-small]
 provider = "openrouter"
 model = "mistralai/mistral-small-3.2-24b-instruct"
+
+# ---- Local, through Ollama (no key, no cost; `ollama serve` must be running)
+# Pull first: `ollama pull llama3.2`. Prompts stay on this machine. Tags
+# ending in "cloud" (e.g. glm-5.2:cloud) are forwarded to ollama.com and are
+# refused unless the profile sets allow_cloud = true.
+
+[models.local-llama]
+provider = "ollama"
+model = "llama3.2:latest"     # 3B: small, a likely non-zero baseline
+
+[models.local-qwen-coder]
+provider = "ollama"
+model = "qwen2.5-coder:7b"    # a code model: a weaker fit for a helpdesk

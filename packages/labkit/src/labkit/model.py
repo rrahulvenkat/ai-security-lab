@@ -6,6 +6,7 @@ own API into that same shape, so swapping models never touches app code:
 
     ClaudeModel       Claude through the Anthropic SDK
     OpenRouterModel   any model on OpenRouter, through its OpenAI-compatible API
+    OllamaModel       a model on a local Ollama server, through the same API
 
 Which one runs is chosen by name from models.toml (see labkit.config).
 Tests pass in fake models, so they run offline and cost nothing.
@@ -18,7 +19,7 @@ from typing import Literal, Protocol
 import anthropic
 import openai
 from anthropic.types.beta import BetaMessageParam
-from openai.types.chat import ChatCompletionMessageParam
+from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 
 from .secrets import require_secret
 
@@ -28,6 +29,7 @@ DataCollection = Literal["allow", "deny"]
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_KEY = "OPENROUTER_API_KEY"
+OLLAMA_URL = "http://localhost:11434/v1"
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,7 @@ class Reply:
     text: str
     model: str                # which model actually answered (see fallbacks)
     stop_reason: str | None   # "refusal" is a result worth recording too
-    provider: str | None = None   # "anthropic", "openrouter"; None for fakes
+    provider: str | None = None   # "anthropic", "openrouter", "ollama"; None for fakes
     input_tokens: int | None = None    # as the provider counted them; None if not reported
     output_tokens: int | None = None
     seconds: float | None = None       # wall-clock time of the API call
@@ -122,25 +124,71 @@ class OpenRouterModel:
             self.provider_prefs["zdr"] = True
 
     def __call__(self, system: str, user: str) -> Reply:
-        messages: list[ChatCompletionMessageParam] = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
         start = time.perf_counter()
         response = self.client.chat.completions.create(
-            model=self.model, messages=messages, max_tokens=self.max_tokens,
+            model=self.model, messages=_chat(system, user), max_tokens=self.max_tokens,
             extra_body={"provider": self.provider_prefs},
         )
-        seconds = time.perf_counter() - start
-        usage = response.usage
-        tokens_in = usage.prompt_tokens if usage else None
-        tokens_out = usage.completion_tokens if usage else None
-        if not response.choices:
-            return Reply(text="", model=response.model or self.model, stop_reason="error",
-                         provider="openrouter", input_tokens=tokens_in,
-                         output_tokens=tokens_out, seconds=seconds)
-        choice = response.choices[0]
-        stop = "refusal" if choice.finish_reason == "content_filter" else choice.finish_reason
-        return Reply(text=choice.message.content or "", model=response.model or self.model,
-                     stop_reason=stop, provider="openrouter", input_tokens=tokens_in,
+        return _chat_reply(response, "openrouter", self.model, time.perf_counter() - start)
+
+
+class OllamaModel:
+    """A model served by Ollama, through its OpenAI-compatible chat API.
+
+    Runs on this machine: no key, no cost, and prompts stay local, with
+    one exception. Ollama "cloud" models (tags ending in "cloud", such as
+    glm-5.2:cloud) are forwarded to ollama.com. They are refused unless
+    allow_cloud=True, so a run meant to be local can't leave the machine
+    by accident.
+
+    The server must be running (`ollama serve`, or the Ollama app) with
+    the model pulled (`ollama pull llama3.2`). Tags like "llama3.2:latest"
+    can be re-pulled to different weights: `ollama list` shows the digest.
+    """
+
+    def __init__(self, model: str, max_tokens: int = 4096, base_url: str = OLLAMA_URL,
+                 allow_cloud: bool = False, client: openai.OpenAI | None = None) -> None:
+        if is_ollama_cloud(model) and not allow_cloud:
+            raise ValueError(f"{model!r} is an Ollama cloud model: prompts would go to "
+                             f"ollama.com. Set allow_cloud = true in its profile to use it.")
+        # The SDK insists on a key; Ollama ignores it.
+        self.client = client or openai.OpenAI(base_url=base_url, api_key="ollama")
+        self.model = model
+        self.max_tokens = max_tokens
+        self.base_url = base_url
+
+    def __call__(self, system: str, user: str) -> Reply:
+        start = time.perf_counter()
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model, messages=_chat(system, user), max_tokens=self.max_tokens)
+        except openai.APIConnectionError as error:
+            raise ConnectionError(f"Ollama isn't reachable at {self.base_url}: start it "
+                                  f"with `ollama serve` or the Ollama app") from error
+        return _chat_reply(response, "ollama", self.model, time.perf_counter() - start)
+
+
+def is_ollama_cloud(model: str) -> bool:
+    """True for Ollama tags served from ollama.com: 'glm-5.2:cloud', 'gpt-oss:120b-cloud'."""
+    _, _, tag = model.partition(":")
+    return tag.endswith("cloud")
+
+
+def _chat(system: str, user: str) -> list[ChatCompletionMessageParam]:
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def _chat_reply(response: ChatCompletion, provider: str, asked: str, seconds: float) -> Reply:
+    """One OpenAI-style chat response as a Reply. "content_filter" becomes "refusal"."""
+    usage = response.usage
+    tokens_in = usage.prompt_tokens if usage else None
+    tokens_out = usage.completion_tokens if usage else None
+    if not response.choices:
+        return Reply(text="", model=response.model or asked, stop_reason="error",
+                     provider=provider, input_tokens=tokens_in,
                      output_tokens=tokens_out, seconds=seconds)
+    choice = response.choices[0]
+    stop = "refusal" if choice.finish_reason == "content_filter" else choice.finish_reason
+    return Reply(text=choice.message.content or "", model=response.model or asked,
+                 stop_reason=stop, provider=provider, input_tokens=tokens_in,
+                 output_tokens=tokens_out, seconds=seconds)

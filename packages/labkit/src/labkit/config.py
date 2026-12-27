@@ -11,6 +11,10 @@
     provider = "openrouter"
     model = "meta-llama/llama-3.1-8b-instruct"
 
+    [models.local-llama]
+    provider = "ollama"
+    model = "llama3.2:latest"
+
 `make_model("llama-8b")` builds that model; `make_model()` builds the
 default. A name can also be written inline as "provider:model", e.g.
 "openrouter:mistralai/mistral-small-3.2-24b-instruct", for a one-off run
@@ -22,13 +26,16 @@ repo root or a project folder. With no file, the built-in default is
 Opus 5.5 at low effort, the model every result so far used.
 
 Profile keys:
-    provider         "anthropic" or "openrouter" (required)
+    provider         "anthropic", "openrouter" or "ollama" (required)
     model            the provider's model id (required)
     effort           anthropic only: low/medium/high/xhigh/max; leave it out
                      to send none
     max_tokens       reply length cap
     data_collection  openrouter only: "deny" (default) or "allow"
     zdr              openrouter only: true = zero-data-retention endpoints only
+    base_url         ollama only: the server (default http://localhost:11434/v1)
+    allow_cloud      ollama only: true lets an Ollama cloud model (tag ending
+                     in "cloud") send prompts to ollama.com; default false
 """
 
 import tomllib
@@ -36,15 +43,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
-from .model import MODEL_ID, ClaudeModel, DataCollection, Effort, Model, OpenRouterModel
+from .model import (
+    MODEL_ID,
+    OLLAMA_URL,
+    ClaudeModel,
+    DataCollection,
+    Effort,
+    Model,
+    OllamaModel,
+    OpenRouterModel,
+    is_ollama_cloud,
+)
 
 CONFIG_NAME = "models.toml"
-Provider = Literal["anthropic", "openrouter"]
+Provider = Literal["anthropic", "openrouter", "ollama"]
 PROVIDERS: tuple[str, ...] = get_args(Provider)
 COMMON_KEYS = {"provider", "model", "max_tokens"}
 PROVIDER_KEYS: dict[str, set[str]] = {
     "anthropic": COMMON_KEYS | {"effort"},
     "openrouter": COMMON_KEYS | {"data_collection", "zdr"},
+    "ollama": COMMON_KEYS | {"base_url", "allow_cloud"},
 }
 
 
@@ -61,6 +79,8 @@ class ModelProfile:
     max_tokens: int | None = None
     data_collection: DataCollection = "deny"
     zdr: bool = False
+    base_url: str | None = None     # ollama only; None = OLLAMA_URL
+    allow_cloud: bool = False       # ollama only
 
     @property
     def label(self) -> str:
@@ -105,8 +125,19 @@ def _profile(name: str, raw: dict[str, Any], where: str) -> ModelProfile:
     zdr = raw.get("zdr", False)
     if not isinstance(zdr, bool):
         raise ConfigError(f"{where}: zdr must be true or false")
+    base_url = raw.get("base_url")
+    if base_url is not None and (not isinstance(base_url, str)
+                                 or not base_url.startswith(("http://", "https://"))):
+        raise ConfigError(f"{where}: base_url must be an http(s) URL")
+    allow_cloud = raw.get("allow_cloud", False)
+    if not isinstance(allow_cloud, bool):
+        raise ConfigError(f"{where}: allow_cloud must be true or false")
+    if provider == "ollama" and is_ollama_cloud(model) and not allow_cloud:
+        raise ConfigError(f"{where}: {model!r} is an Ollama cloud model (prompts go to "
+                          f"ollama.com); set allow_cloud = true to use it")
     return ModelProfile(name, cast(Provider, provider), model, cast(Effort | None, effort),
-                        max_tokens, cast(DataCollection, data_collection), zdr)
+                        max_tokens, cast(DataCollection, data_collection), zdr,
+                        base_url, allow_cloud)
 
 
 def load_profiles(path: Path | None = None) -> tuple[str, dict[str, ModelProfile]]:
@@ -150,6 +181,10 @@ def build(profile: ModelProfile) -> Model:
         if profile.max_tokens is None:
             return ClaudeModel(profile.model, profile.effort)
         return ClaudeModel(profile.model, profile.effort, profile.max_tokens)
+    if profile.provider == "ollama":
+        return OllamaModel(profile.model, profile.max_tokens or 4096,
+                           base_url=profile.base_url or OLLAMA_URL,
+                           allow_cloud=profile.allow_cloud)
     if profile.max_tokens is None:
         return OpenRouterModel(profile.model, data_collection=profile.data_collection,
                                zdr=profile.zdr)

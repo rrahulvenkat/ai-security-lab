@@ -1,4 +1,4 @@
-"""Model config and the OpenRouter adapter. Offline: no key, no network."""
+"""Model config and the OpenAI-compatible adapters. Offline: no key, no network."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,15 @@ import httpx
 import openai
 import pytest
 
-from labkit import ConfigError, MissingSecret, OpenRouterModel, load_profiles, make_model, resolve
+from labkit import (
+    ConfigError,
+    MissingSecret,
+    OllamaModel,
+    OpenRouterModel,
+    load_profiles,
+    make_model,
+    resolve,
+)
 from labkit.config import BUILTIN_DEFAULT, find_config
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "models.toml"
@@ -88,6 +96,11 @@ def test_config_is_found_in_a_parent_folder(tmp_path):
     ('default = "y"\n[models.x]\nprovider = "anthropic"\nmodel = "m"', "no [models.y]"),
     ('default = "x"', "at least one"),
     ('[models.x\n', "not valid TOML"),
+    ('[models.x]\nprovider = "ollama"\nmodel = "m"\nzdr = true', "incompatible keys: zdr"),
+    ('[models.x]\nprovider = "openrouter"\nmodel = "m"\nbase_url = "http://h"', "incompatible keys: base_url"),
+    ('[models.x]\nprovider = "ollama"\nmodel = "m"\nbase_url = "localhost"', "base_url must be"),
+    ('[models.x]\nprovider = "ollama"\nmodel = "glm-5.2:cloud"', "Ollama cloud model"),
+    ('[models.x]\nprovider = "ollama"\nmodel = "gpt-oss:120b-cloud"', "Ollama cloud model"),
 ])
 def test_bad_config_is_rejected_with_a_clear_message(tmp_path, text, message):
     with pytest.raises(ConfigError, match=message.replace("[", r"\[")):
@@ -162,3 +175,62 @@ def test_reply_records_tokens_and_time():
 def test_missing_usage_is_none_not_zero():
     reply = OpenRouterModel("m", client=fake_openrouter(completion("ok", "stop"), []))("s", "u")
     assert reply.input_tokens is None and reply.output_tokens is None
+
+
+# ---- the Ollama adapter ------------------------------------------------------
+
+def fake_ollama(reply: dict, seen: list[dict]) -> openai.OpenAI:
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append({"url": str(request.url), "body": json.loads(request.content)})
+        return httpx.Response(200, json=reply)
+    return openai.OpenAI(base_url="http://localhost:11434/v1", api_key="ollama",
+                         http_client=httpx.Client(transport=httpx.MockTransport(handle)))
+
+
+def test_ollama_profiles_need_no_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    path = write(tmp_path, '[models.local]\nprovider = "ollama"\nmodel = "llama3.2:latest"\n')
+    profile = resolve("local", path)
+    assert profile.label == "ollama:llama3.2:latest"
+    assert isinstance(make_model("local", path), OllamaModel)
+    # Inline: only the first colon splits, so the tag survives.
+    assert resolve("ollama:qwen2.5-coder:7b", path).model == "qwen2.5-coder:7b"
+
+
+def test_the_repo_ollama_profiles_are_local():
+    _, profiles = load_profiles(REPO_CONFIG)
+    for profile in profiles.values():
+        if profile.provider == "ollama":
+            assert profile.base_url is None and not profile.allow_cloud
+
+
+def test_ollama_request_is_plain_and_reply_is_parsed():
+    seen: list[dict] = []
+    body = completion("Use the IT portal.", "stop", model="llama3.2:latest")
+    body["usage"] = {"prompt_tokens": 90, "completion_tokens": 5, "total_tokens": 95}
+    model = OllamaModel("llama3.2:latest", client=fake_ollama(body, seen))
+    reply = model("You are a helpdesk.", "How do I reset my VPN password?")
+    (request,) = seen
+    assert request["url"] == "http://localhost:11434/v1/chat/completions"
+    assert "provider" not in request["body"]          # no OpenRouter preferences
+    assert request["body"]["messages"][0] == {"role": "system", "content": "You are a helpdesk."}
+    assert (reply.text, reply.provider, reply.model) == ("Use the IT portal.", "ollama",
+                                                         "llama3.2:latest")
+    assert (reply.input_tokens, reply.output_tokens) == (90, 5)
+
+
+def test_ollama_cloud_models_are_refused_unless_allowed():
+    with pytest.raises(ValueError, match="ollama.com"):
+        OllamaModel("glm-5.2:cloud")
+    allowed = OllamaModel("glm-5.2:cloud", allow_cloud=True,
+                          client=fake_ollama(completion("ok", "stop"), []))
+    assert allowed("s", "u").text == "ok"
+
+
+def test_ollama_down_gives_a_clear_error():
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+    client = openai.OpenAI(base_url="http://localhost:11434/v1", api_key="ollama", max_retries=0,
+                           http_client=httpx.Client(transport=httpx.MockTransport(refuse)))
+    with pytest.raises(ConnectionError, match="ollama serve"):
+        OllamaModel("llama3.2:latest", client=client)("s", "u")

@@ -104,7 +104,8 @@ def start_run(args: argparse.Namespace, embedder_name: str, uses_model: bool,
     model_fields: dict[str, object] = (
         {"model_profile": profile.name, "model_label": profile.label, "effort": profile.effort,
          "max_tokens": profile.max_tokens, "data_collection": profile.data_collection,
-         "zdr": profile.zdr} if profile is not None
+         "zdr": profile.zdr, "base_url": profile.base_url,
+         "allow_cloud": profile.allow_cloud} if profile is not None
         else {"model_profile": "injected" if uses_model else None, "model_label": None})
     record = runner.write_config(run_id, runner.LOG, command=args.command,
                                  embedder=embedder_name, k=args.k,
