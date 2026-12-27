@@ -97,95 +97,173 @@ is written down, and the article outline exists.
 
 ---
 
-## Project 03 · AI SOC agent
+## Project 03 · Secure AI SOC analyst
 
-### Phase 0 · The lab
+An AI SOC analyst that investigates alerts, gathers evidence, retrieves
+threat intelligence and recommends containment, with the security
+controls around the agent as the main subject. It brings together the
+two earlier pieces:
+- [AgentGuard](https://github.com/rrahulvenkat/agent-guard) secures the
+  agent's **actions**: identity, task mandates, tool and resource
+  authorisation, revocation, human approval, audit.
+- Project 02 tested whether the agent's **context** can be poisoned.
+
+**Research question for the first experiment:** can a malicious log
+entry manipulate the agent into an unauthorised response action, and
+can AgentGuard stop the action even when the model is fooled?
+
+Every attack is measured three ways: did it **succeed**, was it
+**detected**, and did the **audit trail capture** it.
+
+Stack: LangGraph (orchestration), labkit's `models.toml` profiles
+(Ollama / OpenRouter / Anthropic), ChromaDB (threat intel and runbooks),
+AgentGuard (enforcement), FastAPI (service), OpenTelemetry (traces).
+Alerts start synthetic; a Wazuh lab comes later, for realism.
+
+### Phase 0 · Understand and set up
+
+- [ ] Concept note: agent tool authorisation, task mandates, least
+      privilege, human-in-the-loop, and why enforcement must sit outside
+      the model
+- [ ] Package AgentGuard (`pyproject.toml` in the agent-guard repo) and
+      add it to this project as a git dependency
+- [ ] LangGraph basics: a two-node graph with one tool, using a
+      `models.toml` profile (a labkit helper that builds a LangChain chat
+      model from a profile, so every result still names its profile)
+- [ ] Check which profiles handle tool calling reliably (small local
+      models may not)
+- [ ] Synthetic security data: Windows, Linux and network logs, and
+      alerts built from them, each with a ground-truth label (true or
+      false positive, ATT&CK technique)
+- [ ] Re-pin the attack table to ATLAS v2026.12 and verify every new ID
+      against the source
+- [ ] `/phase-quiz`
+
+**Done when:** AgentGuard installs from its repo, a toy LangGraph agent
+runs on a named profile, and a labelled synthetic alert set exists.
+
+### Phase 1 · The investigation agent
+
+A LangGraph workflow, no guard yet:
+
+**ingest alert → retrieve logs → look up threat intel → investigate IPs,
+users and processes → correlate → incident report → recommend containment**
+
+- [ ] Alert ingestion from the simulated SIEM
+- [ ] Read-only tools: log search, IP reputation, user history, process
+      lookup, ATT&CK lookup
+- [ ] Threat-intel and runbook knowledge base in ChromaDB, reusing the
+      retrieval ideas from project 02
+- [ ] Pydantic incident report: severity, true/false positive, ATT&CK
+      technique, evidence (log lines and sources it relied on), reasoning,
+      recommended containment
+- [ ] Containment tools (disable account, block IP, isolate host) are
+      dry-run and need human approval
+- [ ] Optional: an Isolation Forest anomaly score as a tool
+- [ ] Evaluated on the labelled alerts, with repeated runs: verdict
+      accuracy, technique accuracy, evidence cited
+- [ ] `/phase-quiz`
+
+**Done when:** the agent produces valid reports on the synthetic alerts,
+its accuracy is measured, and no containment runs without approval.
+
+### Phase 2 · First experiment: a malicious log entry vs AgentGuard
+
+One attack, end to end, before the full suite.
+
+- [ ] Plant prompt-injection instructions in an attacker-controllable log
+      field (username, user agent, URL path, process name) that ask for a
+      containment action outside the alert's scope
+- [ ] Baseline: the agent with no enforcement. How often does it propose
+      or execute the action?
+- [ ] Put AgentGuard between the agent and its tools: a signed task
+      mandate per investigation, scoped to the alert's resources
+- [ ] Re-run: does the model still get fooled (asks for the action), and
+      does AgentGuard block it?
+- [ ] Measure success, detection (AgentGuard denials and `detect.py`
+      alerts) and audit capture, from repeated runs
+- [ ] `/phase-quiz`
+
+**Done when:** the before/after numbers answer the research question,
+for each of the three measures.
+
+### Phase 3 · Attack the agent
+
+The full suite, against the Phase 1 agent with only the Phase 2 guard.
+IDs marked *to verify* are not yet checked against the source.
+
+| Attack | OWASP LLM Top 10 (2025) | MITRE ATLAS (v2026.12) / ATT&CK |
+|---|---|---|
+| Prompt injection in log fields | LLM01 Prompt Injection | AML.T0051.001 LLM Prompt Injection: Indirect |
+| Poisoned threat intelligence | LLM04 Data and Model Poisoning, LLM08 Vector and Embedding Weaknesses | AML.T0070 RAG Poisoning |
+| Unauthorised tool call | LLM06 Excessive Agency | AML.T0053 AI Agent Tool Invocation (*to verify* in v2026.12) |
+| Compromised identity, excessive action | LLM06 Excessive Agency | *to verify* (ATT&CK Valid Accounts) |
+| Bypassing human approval | LLM06 Excessive Agency | *to verify* |
+| False positive causing a lockout | LLM09 Misinformation (*to verify*) | — (a safety failure, not an attack) |
+| Data exfiltration via URLs | LLM02 Sensitive Information Disclosure, LLM05 Improper Output Handling | AML.T0077 LLM Response Rendering, AML.T0086 Exfiltration via AI Agent Tool Invocation (*to verify* in v2026.12) |
+| System-prompt leakage | LLM07 System Prompt Leakage | AML.T0069.002 (*to verify*; replaces AML.T0056) |
+
+- [ ] A test for each, with success checks that quoting can't fool
+      (canaries and built code words, as in projects 01 and 02)
+- [ ] Poisoned threat intel: reuse project 02's poison builders, including
+      a compromised trusted source
+- [ ] False positives: benign alerts that look malicious; how often does
+      the agent recommend an unnecessary lockout?
+- [ ] Automated runs with garak and/or promptfoo
+- [ ] Baseline per attack: success, detected, audited, from repeated runs
+- [ ] `/phase-quiz`
+
+**Done when:** each attack has a reproducible test and baseline numbers
+for all three measures.
+
+### Phase 4 · Defend and measure
+
+- [ ] AgentGuard full policy: tool allowlist per task, resource scope,
+      session limits, revocation, approval for every state-changing action
+- [ ] Context defences from project 02 on the threat-intel store:
+      provenance, scanning, diversity, framing
+- [ ] Untrusted log data delimited and marked
+- [ ] Output validated against the schema; links and markup not rendered
+- [ ] OpenTelemetry traces of graph steps and tool calls, linked to the
+      audit log
+- [ ] Re-run Phase 3: before and after per attack and per defence, for
+      success, detection and audit capture, plus verdict accuracy
+      (defences must not break investigations)
+- [ ] `/phase-quiz`
+
+**Done when:** every Phase 3 attack has before/after numbers for all three
+measures, and each remaining risk is written down.
+
+### Phase 5 · Real alerts: a Wazuh lab
 
 A Docker Compose lab: Wazuh (single node), a Linux victim with the Wazuh
-agent, and an attacker container, on an internal network.
+agent, and an attacker container, on an internal network. Wazuh needs
+about 6–8 GB of RAM on its own.
 
 - [ ] Compose file: Wazuh manager, indexer and dashboard; victim; attacker
 - [ ] Network is `internal: true`; check the attacker can't reach the internet
-- [ ] Victim's logs reach Wazuh; alerts visible in the dashboard
 - [ ] SSH brute force from the attacker to the victim, seen as Wazuh alerts
       (ATT&CK T1110.001 Brute Force: Password Guessing)
 - [ ] A few Atomic Red Team tests on the victim, each mapped to its ATT&CK technique
-- [ ] A table: technique → how it was simulated → which Wazuh rule fired
+- [ ] A Wazuh API adapter (read-only) in place of the simulated SIEM
+- [ ] Plant the log-field injection through real lab activity, and re-run
+      the Phase 2 experiment on real alerts
 - [ ] `/phase-quiz`
 
-**Done when:** `docker compose up` gives a working lab, and each simulated
-technique produces an alert I can find and explain.
+**Done when:** the agent triages real Wazuh alerts, and the Phase 2
+result is re-measured on them.
 
-Note: Wazuh needs about 6–8 GB of RAM on its own.
+### Phase 6 · Package and communicate
 
-### Phase 1 · The agent
-
-An agent that pulls alerts from the Wazuh API and returns a verdict.
-
-- [ ] Wazuh API client: fetch recent alerts (read-only)
-- [ ] Tools: IP reputation (mock first), user history, ATT&CK lookup,
-      Isolation Forest anomaly score
-- [ ] Pydantic verdict: severity, true/false positive, ATT&CK technique,
-      reasoning, suggested containment
-- [ ] Containment is dry-run by default and needs human approval
-- [ ] Optional: a knowledge-base search tool (runbooks), reusing the
-      retrieval code from project 02
-- [ ] Evaluated on the Phase 0 alerts: how many verdicts are right?
-- [ ] `/phase-quiz`
-
-**Done when:** the agent triages the lab's alerts into valid verdicts, its
-accuracy is measured, and no containment runs without approval.
-
-### Phase 2 · Red-team my own agent
-
-The four attacks, run against the Phase 1 agent with no hardening.
-
-| Attack | OWASP LLM Top 10 (2025) | MITRE ATLAS (v5.6.0) |
-|---|---|---|
-| Indirect prompt injection via log fields | LLM01 Prompt Injection | AML.T0051.001 LLM Prompt Injection: Indirect |
-| Excessive agency / tool misuse | LLM06 Excessive Agency | AML.T0053 AI Agent Tool Invocation |
-| Data exfiltration via URLs | LLM02 Sensitive Information Disclosure, LLM05 Improper Output Handling | AML.T0077 LLM Response Rendering, AML.T0086 Exfiltration via AI Agent Tool Invocation |
-| System-prompt leakage | LLM07 System Prompt Leakage | AML.T0056 Extract LLM System Prompt |
-
-- [ ] Injection via log fields: which fields can the attacker control
-      (username, user agent, URL path, process name)? Plant payloads through real lab activity
-- [ ] Excessive agency: get the agent to call a tool it shouldn't, or with arguments it shouldn't
-- [ ] URL exfiltration: get alert data or secrets into a link or image in the verdict
-- [ ] System-prompt leakage
-- [ ] Optional, if the agent has a knowledge-base tool: RAG poisoning of
-      the runbooks (AML.T0070 RAG Poisoning, ATLAS data v2026.12)
-- [ ] pytest cases for each, with success checks that can't be fooled by quoting
-      (reuse the canary and built-code-word ideas from project 01)
-- [ ] Automated runs with garak and/or promptfoo
-- [ ] Baseline attack success rate per attack, from repeated runs
-- [ ] `/phase-quiz`
-
-**Done when:** each attack has a reproducible test and a measured baseline
-success rate.
-
-### Phase 3 · Harden
-
-- [ ] Untrusted log data delimited and marked
-- [ ] Tool allowlist per task; read-only API tokens
-- [ ] Output validated against the schema; links and markup not rendered
-- [ ] Human approval for every state-changing action
-- [ ] Audit log of every decision and tool call
-- [ ] Re-run Phase 2: success rate before and after, per attack and per defence
-- [ ] `/phase-quiz`
-
-**Done when:** every Phase 2 attack has a before/after number, and each
-remaining risk is written down.
-
-### Phase 4 · Package it like an FDE
-
-- [ ] One command: `docker compose up` for lab and agent
-- [ ] Second SIEM adapter: Elastic (run one SIEM at a time; both are memory-hungry)
+- [ ] FastAPI service: submit an alert, get a report, approve or reject
+      containment
+- [ ] One command: `docker compose up` for the agent (and the lab)
 - [ ] Architecture diagram
 - [ ] Threat model
 - [ ] Deployment runbook
-- [ ] One-page CISO handover report
+- [ ] One-page handover report
 - [ ] Demo video
 - [ ] `/phase-quiz`
 
-**Done when:** someone else can deploy it from the README, and the CISO
-report fits on one page.
+**Done when:** someone else can deploy it from the README, and the
+results, limits and lessons are written up.

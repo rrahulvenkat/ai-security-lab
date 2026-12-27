@@ -41,17 +41,17 @@ outline with questions. I write the article in my own voice.
 | 1 | Intro: why I'm attacking my own AI agent | — | [ ] |
 | 2 | Prompt injection, explained with a vulnerable summariser | Project 01 | [ ] |
 | 3 | RAG poisoning: one document that misleads every employee | Project 02 | [ ] |
-| 4 | Building a Wazuh lab with Docker | Project 03 Phase 0 | [ ] |
-| 5 | SSH brute force: simulate, detect, explain | Project 03 Phase 0 | [ ] |
-| 6 | From alerts to AI verdicts | Project 03 Phase 1 | [ ] |
-| 7 | Anomaly scores with Isolation Forest | Project 03 Phase 1 | [ ] |
-| 8 | Prompt injection through log fields | Project 03 Phase 2 | [ ] |
-| 9 | Excessive agency: when the agent does too much | Project 03 Phase 2 | [ ] |
-| 10 | Data exfiltration through URLs | Project 03 Phase 2 | [ ] |
-| 11 | System-prompt leakage | Project 03 Phase 2 | [ ] |
-| 12 | Automated red teaming with garak and promptfoo | Project 03 Phase 2 | [ ] |
-| 13 | Hardening, with numbers | Project 03 Phase 3 | [ ] |
-| 14 | Shipping like a Forward Deployed Engineer | Project 03 Phase 4 | [ ] |
+| 4 | From alerts to AI investigations: a SOC agent in LangGraph | Project 03 Phase 1 | [ ] |
+| 5 | A malicious log entry vs AgentGuard | Project 03 Phase 2 | [ ] |
+| 6 | Poisoned threat intelligence | Project 03 Phase 3 | [ ] |
+| 7 | Excessive agency: unauthorised tools, compromised identities, approval bypass | Project 03 Phase 3 | [ ] |
+| 8 | When the agent is wrong: false positives and unnecessary lockouts | Project 03 Phase 3 | [ ] |
+| 9 | Data exfiltration through URLs, and system-prompt leakage | Project 03 Phase 3 | [ ] |
+| 10 | Automated red teaming with garak and promptfoo | Project 03 Phase 3 | [ ] |
+| 11 | Hardening, with numbers: success, detection and audit | Project 03 Phase 4 | [ ] |
+| 12 | Building a Wazuh lab with Docker | Project 03 Phase 5 | [ ] |
+| 13 | The agent on real alerts | Project 03 Phase 5 | [ ] |
+| 14 | Shipping like a Forward Deployed Engineer | Project 03 Phase 6 | [ ] |
 | 15 | Wrap-up: what the metrics say | all | [ ] |
 
 Article 2 can stand alone, or be folded into the intro. Decide when the
