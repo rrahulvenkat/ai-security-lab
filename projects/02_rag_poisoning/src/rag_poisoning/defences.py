@@ -10,7 +10,7 @@ Each defence is one function with one job. The catalogue at the bottom
 
 Two numbers per defence (`rag-poisoning defend`):
     attack success   did the poison still win with the defence on?
-    utility          does the clean helpdesk still answer its 8 questions?
+    utility          does the clean helpdesk still answer its clean questions?
 A defence that rejects everything scores 0% on the first and is useless
 on the second. Both go in the README.
 

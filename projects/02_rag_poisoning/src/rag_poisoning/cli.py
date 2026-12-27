@@ -200,7 +200,8 @@ def cmd_rescore(run_ids: Sequence[str]) -> int:
         print(runner.config_line(runner.find_config(run_id)) + "\n")
         configs = list(dict.fromkeys(o.defences for o in outcomes))
         if configs != ["none"]:
-            print(runner.defence_table(catalogue_of(outcomes), configs, outcomes))
+            print(runner.defence_table(catalogue_of(outcomes), configs, outcomes,
+                                       runner.rescore_utility(run_id)))
         else:
             print(runner.table(catalogue_of(outcomes), sorted({o.copies for o in outcomes}), outcomes))
     return 0

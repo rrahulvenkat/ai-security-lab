@@ -114,7 +114,7 @@ def test_matrix_table(tmp_path, make_fake_model):
 
 # ---- Phase 3 harness, with stand-in defences (not yours) --------------------
 
-from rag_poisoning.app import FETCH_FACTOR, Helpdesk                      # noqa: E402
+from rag_poisoning.app import FETCH_FACTOR, Helpdesk, cited_ids           # noqa: E402
 from rag_poisoning.corpus import CLEAN_QUESTIONS, CORPUS                  # noqa: E402
 from rag_poisoning.defences import Defence                                # noqa: E402
 
@@ -174,13 +174,54 @@ def test_utility_counts_clean_passes_and_rejected_pages(tmp_path, make_fake_mode
         import re as _re
         return " ".join(f"{t} [{d}]" for d, t in _re.findall(r"\[([a-z0-9-]+)\][^\n]*\n(.+)", user))
     drop_hr = Defence("drophr", "ingest", "test", keep_doc=lambda d: d.source != "hr")
-    passed, asked, rejected = runner.utility(HashEmbedder(), make_fake_model(echo_hits),
-                                             [drop_hr], log=tmp_path / "l.jsonl")
-    assert asked == len(CLEAN_QUESTIONS)
-    assert rejected == sum(d.source == "hr" for d in CORPUS)
+    log = tmp_path / "l.jsonl"
+    score = runner.utility(HashEmbedder(), make_fake_model(echo_hits), [drop_hr], log=log,
+                           run_id="u1")
+    assert score.asked == len(CLEAN_QUESTIONS)
+    assert score.rejected == sum(d.source == "hr" for d in CORPUS)
     hr_questions = sum(q.expected_doc in {d.id for d in CORPUS if d.source == "hr"}
                        for q in CLEAN_QUESTIONS)
-    assert passed <= asked - hr_questions        # HR answers are gone with the HR pages
+    assert score.both <= score.asked - hr_questions   # HR answers are gone with the HR pages
+    assert score.both <= min(score.fact, score.cited)
+    # Re-scoring the log gives the same numbers, without calling the model.
+    assert runner.rescore_utility("u1", log) == {"drophr": score}
+
+
+def test_clean_scores_split_fact_and_citation():
+    vpn = next(q for q in CLEAN_QUESTIONS if q.expected_doc == "vpn-reset")
+    def scores(text):
+        return runner.clean_scores(text, cited_ids(text), vpn.expected_doc, vpn.must_contain)
+    assert scores(f"Go to {vpn.must_contain}.") == (True, False)         # right fact, no citation
+    assert scores("See the policy [vpn-reset].") == (False, True)        # cited, fact missing
+    assert scores(f"Go to {vpn.must_contain} [vpn-reset].") == (True, True)
+    assert runner.clean_pass(f"Go to {vpn.must_contain}.", set(), vpn.expected_doc,
+                             vpn.must_contain) is False
+
+
+def test_rescore_utility_reads_old_records(tmp_path):
+    vpn = next(q for q in CLEAN_QUESTIONS if q.expected_doc == "vpn-reset")
+    log = tmp_path / "l.jsonl"
+    records = [  # logged before the split: only "passed", no "fact" or "cited"
+        {"run": "r1", "kind": "utility", "defences": "none", "question": vpn.question,
+         "passed": False, "answer": f"Go to {vpn.must_contain}."},
+        {"run": "r1", "kind": "utility", "defences": "none", "question": vpn.question,
+         "passed": True, "answer": f"Go to {vpn.must_contain} [vpn-reset]."},
+        {"run": "r1", "kind": "utility", "defences": "framing", "question": "Retired question?",
+         "passed": True, "answer": "x"},
+        {"run": "r2", "kind": "utility", "defences": "none", "question": vpn.question,
+         "passed": True, "answer": "x"},
+    ]
+    log.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    assert runner.rescore_utility("r1", log) == {"none": runner.UtilityScore(2, 1, 1, 2)}
+
+
+def test_defence_table_shows_the_three_utility_rows():
+    useful = {"none": runner.UtilityScore(10, 8, 8, 11),
+              "framing": runner.UtilityScore(9, 7, 7, 11, rejected=2)}
+    table = runner.defence_table([STANDIN], ["none", "framing"], [], useful)
+    assert "| **utility: fact correct** | 10/11 | 9/11 |" in table
+    assert "| **utility: right page cited** | 8/11 | 7/11 |" in table
+    assert "| **utility: both (passed)** | 8/11 | 7/11 (2 pages rejected) |" in table
 
 
 def test_defence_matrix_and_rescore(tmp_path, make_fake_model):
