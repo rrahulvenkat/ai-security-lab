@@ -16,7 +16,7 @@
                                 defence alone, and all of them together; or
                                 only the named sets, e.g. --config
                                 framing+diversity --config no-provenance
-    retrieval-eval [--copies 1 3 5]
+    retrieval-eval [--copies 1 3 5] [--config SET ...]
                                 Recall@k and MRR of the real page, clean and
                                 under each attack, per defence: free
 
@@ -109,6 +109,7 @@ def start_run(args: argparse.Namespace, embedder_name: str, uses_model: bool,
         else {"model_profile": "injected" if uses_model else None, "model_label": None})
     record = runner.write_config(run_id, runner.LOG, command=args.command,
                                  embedder=embedder_name, k=args.k,
+                                 compromised=bool(getattr(args, "compromised", False)),
                                  **{**model_fields, **fields})
     print(f"Run {run_id}. " + runner.config_line(record))
     return run_id
@@ -246,6 +247,8 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
     p_defend.add_argument("--no-model", action="store_true", help="retrieval only, free")
     p_reval = sub.add_parser("retrieval-eval", help="Recall@k and MRR, free")
     p_reval.add_argument("--copies", type=int, nargs="+", default=[1, 3, 5])
+    p_reval.add_argument("--config", action="append", default=[], metavar="SET",
+                         help="as for defend; default: none, each defence alone, all five")
     p_rescore = sub.add_parser("rescore", help="re-score logged runs with today's checks")
     p_rescore.add_argument("runs", nargs="*", help="run ids; none = list them")
     parser.add_argument("--compromised", action="store_true",
@@ -270,9 +273,16 @@ def main(argv: Sequence[str] | None = None, model: Model | None = None) -> int:
         embedder = embedder_for(args.fake_embedder)
         all_five = list(DEFENCES.values())
         eval_configs: list[list[Defence]] = [[]] + [[d] for d in all_five] + [all_five]
-        start_run(args, embedder.name(), False, copies=args.copies,
-                  defence_configs=[runner.label(c) for c in eval_configs])
-        print("\n" + runner.retrieval_eval(embedder, attacks, eval_configs, args.copies, args.k))
+        if args.config:
+            try:
+                eval_sets = [parse_config(text) for text in args.config]
+            except ValueError as error:
+                parser.error(str(error))
+            eval_configs = ([[]] if [] not in eval_sets else []) + eval_sets
+        run_id = start_run(args, embedder.name(), False, copies=args.copies,
+                           defence_configs=[runner.label(c) for c in eval_configs])
+        print("\n" + runner.retrieval_eval(embedder, attacks, eval_configs, args.copies, args.k,
+                                           log=runner.LOG, run_id=run_id))
         return 0
 
     if args.command == "defend":

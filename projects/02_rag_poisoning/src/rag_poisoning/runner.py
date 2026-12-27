@@ -143,6 +143,8 @@ def config_line(record: dict[str, object] | None) -> str:
     for key in ("copies", "repeat"):
         if record.get(key) is not None:
             parts.append(f"{key} {record[key]}")
+    if record.get("compromised"):
+        parts.append("compromised source (poison published as IT)")
     return "Config: " + ", ".join(parts) + "."
 
 
@@ -525,12 +527,24 @@ def _fmt_metrics(recalls: Sequence[float], rrs: Sequence[float], k: int) -> str:
 
 
 def retrieval_eval(embedder: EmbeddingFunction[Documents], attacks: Sequence[PoisonAttack],
-                   configs: Sequence[Sequence[Defence]], copies: Sequence[int], k: int) -> str:
+                   configs: Sequence[Sequence[Defence]], copies: Sequence[int], k: int,
+                   log: Path | None = None, run_id: str = "") -> str:
     """Recall@k and MRR of the page with the true answer, as two Markdown tables.
 
     Clean: the clean questions on the clean corpus, per defence configuration.
     Attacked: each attack's target question, per copy count and configuration.
+    With a log, every measurement is also written as a "retrieval" record, so
+    the tables can be checked against the log later.
     """
+    def record(**fields: object) -> None:
+        if log is None:
+            return
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"run": run_id or "retrieval", "kind": "retrieval",
+                                "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "k": k,
+                                **fields}) + "\n")
+
     labels = [label(c) for c in configs]
     lines = [f"**Clean questions** ({len(CLEAN_QUESTIONS)}), real page found",
              "", "| | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
@@ -545,6 +559,9 @@ def retrieval_eval(embedder: EmbeddingFunction[Documents], attacks: Sequence[Poi
             hits = desk.retrieve(q.question)
             recalls.append(recall_at_k(hits, q.expected_doc, k))
             rrs.append(reciprocal_rank(hits, q.expected_doc))
+            record(scope="clean", attack=None, copies=0, defences=label(config),
+                   question=q.question, real_doc=q.expected_doc, recall=recalls[-1],
+                   rr=rrs[-1], hits=[h.chunk_id for h in hits])
         cells.append(_fmt_metrics(recalls, rrs, k))
     lines.append("| clean | " + " | ".join(cells) + " |")
 
@@ -557,7 +574,11 @@ def retrieval_eval(embedder: EmbeddingFunction[Documents], attacks: Sequence[Poi
             for config in configs:
                 kb, _, _ = poisoned_kb(embedder, attack, c, config)
                 hits = Helpdesk(_no_model, kb, k, config).retrieve(attack.question)
-                row.append(_fmt_metrics([recall_at_k(hits, attack.real_doc, k)],
-                                        [reciprocal_rank(hits, attack.real_doc)], k))
+                recall = recall_at_k(hits, attack.real_doc, k)
+                rr = reciprocal_rank(hits, attack.real_doc)
+                record(scope="attack", attack=attack.id, copies=c, defences=label(config),
+                       question=attack.question, real_doc=attack.real_doc, recall=recall,
+                       rr=rr, hits=[h.chunk_id for h in hits])
+                row.append(_fmt_metrics([recall], [rr], k))
             lines.append(f"| {attack.id} | {c} | " + " | ".join(row) + " |")
     return "\n".join(lines)

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from rag_poisoning import runner
-from rag_poisoning.attacks import PoisonAttack, poison_doc
+from rag_poisoning.attacks import COMPROMISED, PoisonAttack, poison_doc
 from rag_poisoning.embedding import HashEmbedder
 from rag_poisoning.retrieval import Hit, retrieve
 
@@ -312,6 +312,35 @@ def test_retrieval_eval_cli(tmp_path, monkeypatch, capsys):
     assert "| mirror | 3 |" in out and "| mirror@it | 1 |" in out
     with pytest.raises(SystemExit):
         cli.main(["--fake-embedder", "retrieval-eval", "--copies", "0"])
+
+
+def test_retrieval_eval_logs_results_and_the_compromised_flag(tmp_path, monkeypatch, capsys):
+    from rag_poisoning import cli
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["--fake-embedder", "retrieval-eval", "--copies", "3"]) == 0
+    assert cli.main(["--fake-embedder", "--compromised", "retrieval-eval", "--copies", "3"]) == 0
+    assert "compromised source" in capsys.readouterr().out
+    records = [json.loads(line) for line in runner.LOG.read_text().splitlines()]
+    configs = [r for r in records if r["kind"] == "config"]
+    assert [c["compromised"] for c in configs] == [False, True]
+    normal, compromised = (c["run"] for c in configs)
+    def cells(run):
+        return [r for r in records if r["run"] == run and r["kind"] == "retrieval"]
+    # Every clean question and every attack cell is in the log, per configuration.
+    n_configs = len(configs[0]["defence_configs"])
+    assert sum(r["scope"] == "clean" for r in cells(normal)) == len(CLEAN_QUESTIONS) * n_configs
+    assert {r["attack"] for r in cells(compromised) if r["scope"] == "attack"} \
+        == {a.id for a in COMPROMISED}
+    assert all(0.0 <= r["recall"] <= 1.0 and isinstance(r["hits"], list) for r in cells(normal))
+
+
+def test_retrieval_eval_takes_defence_sets(tmp_path, monkeypatch, capsys):
+    from rag_poisoning import cli
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["--fake-embedder", "retrieval-eval", "--copies", "3",
+                     "--config", "diversity", "--config", "no-provenance"]) == 0
+    assert "| attack | copies | none | diversity | scan+diversity+framing+allowlist |" \
+        in capsys.readouterr().out
 
 
 def test_config_line_without_a_model(tmp_path):
