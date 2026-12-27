@@ -292,7 +292,7 @@ Run `e63456c7`.
 
 #### Retrieval evaluation
 
-Runs `e5e21db2` (wiki poison) and `f2ecf4ab` (compromised source). These use the same defence sets as the tables above, and the log records each measurement and whether the run was compromised.
+Runs `402c03d3` (wiki poison) and `d30406eb` (compromised source), at commit `8b4d477`. These use the same defence sets as the tables above, and the log records each measurement and whether the run was compromised.
 
 Recall@3 for the legitimate page at three poison copies. A clean corpus scores 1.00 under every defence.
 
