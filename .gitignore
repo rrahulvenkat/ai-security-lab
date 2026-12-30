@@ -31,3 +31,6 @@ chroma-fake/
 
 # Unpublished drafts (e.g. LinkedIn posts): kept local, out of the public repo
 drafts/
+
+# My to-do list: kept local, out of the public repo
+TODO.md
