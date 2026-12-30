@@ -11,8 +11,8 @@ Every attack topic follows the same loop:
 
 ## Project 01 · Prompt injection warm-up
 
-A worked example built in full by Claude: a deliberately vulnerable email
-summariser, nine attacks, five defences. See
+A worked example, co-authored; initial code by Claude: a deliberately
+vulnerable email summariser, nine attacks, five defences. See
 [projects/01_prompt_injection](../projects/01_prompt_injection) and
 [notes/prompt_injection.md](../notes/prompt_injection.md).
 

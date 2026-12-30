@@ -34,8 +34,8 @@ time runs out. Don't add dates or durations to the plans.
 - **Every topic follows the same loop:** understand → cause → identify →
   attack → defend → measure → communicate. Measurements use repeated runs
   (model output varies), and the result goes into the topic's README.
-- The exception: `projects/01_prompt_injection` is a worked example
-  built in full by Claude, explained in
+- The exception: `projects/01_prompt_injection` is a worked example,
+  co-authored; initial code by Claude, explained in
   [notes/prompt_injection.md](notes/prompt_injection.md). The rules above
   apply from project 02 on.
 

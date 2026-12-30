@@ -9,8 +9,8 @@ text the app didn't write and can't trust.
 inside a document (indirect injection) make the model break the app's
 rules? Which defences stop which attacks?
 
-This project was built in full as a worked example, as the warm-up for
-the SOC agent. The concepts are explained step by step in
+This project is a worked example, the warm-up for the SOC agent (see
+[Authorship](#authorship)). The concepts are explained step by step in
 [notes/prompt_injection.md](../../notes/prompt_injection.md), and the
 write-up is
 [docs/articles/02-prompt-injection-summariser.md](../../docs/articles/02-prompt-injection-summariser.md).
@@ -132,3 +132,10 @@ All 315 replies ended with `end_turn`: none was cut off.
 - Every defence here is about the prompt or the reply. The design
   defences (no secrets in the prompt, least privilege, human approval)
   need an app that does more than summarise. That's the SOC agent.
+
+## Authorship
+
+Co-authored by Rahul Venkat and Claude (Anthropic). Claude wrote the
+initial code, attacks, defences and tests as a worked example. Rahul
+reviewed the code line by line, ran the 315-attempt experiment, and wrote
+up the results with Claude's help.
