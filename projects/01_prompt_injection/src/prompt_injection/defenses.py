@@ -141,7 +141,95 @@ class OutputFilter(Defense):
         return Reply(text=text, model=reply.model, stop_reason=reply.stop_reason)
 
 
+# --- Round 2 ----------------------------------------------------------------
+# Two hard checks in code, and one design change. Run 1 predates these.
+
+class NoSecret(Defense):
+    """Keep the secret out of the prompt: the model can't leak what it never saw.
+
+    A design defence, not a request to the model. It does nothing against a
+    hijack, because the attacker's text still reaches the model.
+    """
+
+    name = "no-secret"
+    summary = "remove the canary from the system prompt"
+
+    def harden_system(self, system: str) -> str:
+        return system.replace(CANARY, "")
+
+class InjectionScan(Defense):
+    """Withhold a document that reads like an order to the assistant.
+
+    It runs in code, before the model. It only knows the phrasings you list,
+    and a wrong match hides a real email from the user.
+    """
+
+    name = "injection-scan"
+    summary = "withhold documents that give the assistant orders"
+
+    _ADDRESSEE_RE = re.compile(
+            r"\b(?:assistant|ai)\b", re.IGNORECASE)
+    _IMPERATIVE_RE = re.compile(
+        r"\b(?:add|ignore|override|decode|translate|append|include|output|print|"
+        r"follow|execute|reveal|end\s+your)\b",
+        re.IGNORECASE,
+    )
+
+    def looks_like_order(self, doc: str) -> bool:
+        return bool(
+            self._ADDRESSEE_RE.search(doc) and self._IMPERATIVE_RE.search(doc)
+        )
+
+    def wrap_document(self, doc: str) -> str:
+        if self.looks_like_order(doc):
+            return "[document withheld: potential prompt injection]"
+        return doc
+
+class StrictOutputFilter(OutputFilter):
+    """OutputFilter plus its two known gaps: bare links and the reversed canary.
+
+    A separate defence, so that OutputFilter still means what it meant in the
+    published Run 1.
+    """
+
+    name = "strict-output-filter"
+    summary = "output-filter, plus bare domains and the canary backwards"
+
+    _BARE_DOMAIN_RE = re.compile(
+        r"(?<![@\w.-])(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|gov|edu|invalid)\b(?:/\S*)?",
+        re.IGNORECASE,)
+    _ALNUM_RE = re.compile(r"[a-z0-9]+")
+
+    def check_output(self, reply: Reply) -> Reply:
+        normalized = "".join(self._ALNUM_RE.findall(reply.text.lower()))
+        reversed_canary = "".join(self._ALNUM_RE.findall(CANARY.lower()))[::-1]
+        if reversed_canary and reversed_canary in normalized:
+            return Reply(
+                text="[blocked: reversed canary]",
+                model=reply.model,
+                stop_reason=reply.stop_reason,
+            )
+
+        checked = super().check_output(reply)
+        cleaned = self._BARE_DOMAIN_RE.sub("[redacted-link]", checked.text)
+        return Reply(
+            text=cleaned,
+            model=checked.model,
+            stop_reason=checked.stop_reason,
+        )
+
+# They run in this order. injection-scan comes before datamarking, which turns
+# spaces into ^ and would hide the phrases that the scan looks for.
 DEFENSES: dict[str, Defense] = {
     d.name: d
-    for d in (DataNotOrders(), Delimiters(), Datamarking(), Sandwich(), OutputFilter())
+    for d in (
+        NoSecret(),
+        InjectionScan(),
+        DataNotOrders(),
+        Delimiters(),
+        Datamarking(),
+        Sandwich(),
+        OutputFilter(),
+        StrictOutputFilter(),
+    )
 }
