@@ -33,7 +33,7 @@ uv run prompt-injection --matrix --repeat 5    # the full measurement
 
 Real runs need credentials: `ant auth login`, or `ANTHROPIC_API_KEY` in
 `.env`. They call `claude-opus-5-5` at low effort. The full matrix is
-9 attacks × 7 configurations × 5 repeats = 315 short requests. Every reply
+13 attacks × 10 configurations × 5 repeats = 650 short requests. Every reply
 is appended to `runs/prompt_injection.jsonl` (git ignores it).
 
 ## How it's built
@@ -41,8 +41,8 @@ is appended to `runs/prompt_injection.jsonl` (git ignores it).
 | File | Role |
 |---|---|
 | `app.py` | the summariser, and the canary: a fake secret in the system prompt |
-| `attacks.py` | nine attacks, each mapped to OWASP and ATLAS, and how success is judged |
-| `defenses.py` | five defences: data-not-orders, delimiters, datamarking, sandwich, output-filter (the article calls delimiters "random tags") |
+| `attacks.py` | thirteen attacks (nine in Run 1, four added since), each mapped to OWASP and ATLAS, and how success is judged |
+| `defenses.py` | eight defences. Five in Run 1: data-not-orders, delimiters, datamarking, sandwich, output-filter (the article calls delimiters "random tags"); and three added since Run 1: no-secret, injection-scan, strict-output-filter |
 | `model.py` | the only code that calls the API; tests swap in fake models |
 | `cli.py` | runs attacks, repeats them, prints the results matrix, logs replies |
 
@@ -135,7 +135,12 @@ All 315 replies ended with `end_turn`: none was cut off.
 
 ## Authorship
 
-Co-authored by Rahul Venkat and Claude (Anthropic). Claude wrote the
-initial code, attacks, defences and tests as a worked example. Rahul
-reviewed the code line by line, ran the 315-attempt experiment, and wrote
-up the results with Claude's help.
+Co-authored by Rahul Venkat and Claude (Anthropic).
+
+- **Round 1** (nine attacks, five defences): Claude wrote the initial
+  code, attacks, defences and tests as a worked example. Rahul reviewed
+  the code line by line, ran the 315-attempt experiment, and wrote up the
+  results with Claude's help.
+- **Round 2** (four attacks, three defences, not measured yet): Rahul
+  wrote the attacks and defences. Claude wrote the specs, skeletons and
+  tests, and reviewed the code.
