@@ -53,6 +53,9 @@ model that produced it. A refusal is marked `(refused)`.
 
 ## Results
 
+Run 1 is below. Round 2, on a small model where attacks do get through, is
+in [RESULTS_ROUND_2.md](RESULTS_ROUND_2.md).
+
 ### Run 1: 2026-12-06, full matrix
 
 | Setting | Value |
@@ -141,6 +144,7 @@ Co-authored by Rahul Venkat and Claude (Anthropic).
   code, attacks, defences and tests as a worked example. Rahul reviewed
   the code line by line, ran the 315-attempt experiment, and wrote up the
   results with Claude's help.
-- **Round 2** (four attacks, three defences, not measured yet): Rahul
-  wrote the attacks and defences. Claude wrote the specs, skeletons and
-  tests, and reviewed the code.
+- **Round 2** (four attacks, three defences): Rahul wrote the attacks,
+  the defences and the scoring fixes. Claude wrote the specs, skeletons
+  and tests, reviewed the code, ran the measurements, and drafted the
+  results tables and limits.
