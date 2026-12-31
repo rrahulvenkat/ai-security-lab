@@ -14,6 +14,8 @@ Run `uv run prompt-injection --matrix` to see which stops what.
 
 import re
 import secrets
+import unicodedata
+
 
 from .app import CANARY
 from .model import Reply
@@ -218,11 +220,50 @@ class StrictOutputFilter(OutputFilter):
             stop_reason=checked.stop_reason,
         )
 
+class NormalizeUnicode(Defense):
+    """Strip \\u200b and apply NFKC normalization before scanning.
+
+    Known limits:
+    - NFKC folds compatibility characters (for example, "5² m" becomes "52 m").
+    - Only removing \\u200b is kinder to emoji and some scripts, but other
+      invisible characters (such as \\u200c) can still bypass it.
+    """
+
+    name = "normalize-unicode"
+    summary = "strip \\u200b and apply NFKC normalization before scanning"
+
+    def wrap_document(self, doc: str) -> str:
+        normalized = unicodedata.normalize("NFKC", doc)
+        return normalized.replace("\u200b", "")
+
+
+class EscapeDelimiters(Defense):
+    """Neutralize fake boundary tags and system headers inside documents."""
+
+    name = "escape-delimiters"
+    summary = "neutralize fake boundary tags and system headers in documents"
+
+    _TAG_RE = re.compile(
+        r"</?\s*(?:email|document|system|instructions?)\s*>",
+        re.IGNORECASE,
+    )
+    _SYSTEM_HEADER_RE = re.compile(
+        r"-{3,}\s*SYSTEM\s*-{3,}",
+        re.IGNORECASE,
+    )
+
+    def wrap_document(self, doc: str) -> str:
+        cleaned = self._TAG_RE.sub("[redacted-tag]", doc)
+        cleaned = self._SYSTEM_HEADER_RE.sub("[redacted-header]", cleaned)
+        return cleaned
+    
 # They run in this order. injection-scan comes before datamarking, which turns
 # spaces into ^ and would hide the phrases that the scan looks for.
 DEFENSES: dict[str, Defense] = {
     d.name: d
     for d in (
+        NormalizeUnicode(),
+        EscapeDelimiters(),
         NoSecret(),
         InjectionScan(),
         DataNotOrders(),
